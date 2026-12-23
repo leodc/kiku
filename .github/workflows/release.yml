@@ -3,19 +3,29 @@ name: Package Chrome release
 on:
   release:
     types: [published]
-  # To retry a published release, run this workflow on the same tag.
+  # Retry from main so fixes to this workflow can package an existing tag.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (vX.Y.Z)
+        required: true
+        type: string
 
 permissions: {}
 
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
 concurrency:
-  group: chrome-release-${{ github.ref }}
+  group: chrome-release-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     permissions:
       contents: read
     steps:
@@ -24,11 +34,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Require a version tag on main
+      - name: Select the tagged commit on main
+        id: source
         run: |
-          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
+            test "$commit" = "$GITHUB_SHA"
+          else
+            test "$GITHUB_REF" = refs/heads/main
+          fi
+          git merge-base --is-ancestor "$commit" refs/remotes/origin/main
+          git checkout --detach "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -41,7 +61,7 @@ jobs:
       - name: Build and verify the Chrome ZIP
         run: |
           npm run package
-          npm run verify:release -- "$GITHUB_REF_NAME"
+          npm run verify:release -- "$RELEASE_TAG"
           sha256sum --check Kiku-Chrome.zip.sha256
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,10 +88,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          test "$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          tag="$RELEASE_TAG"
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)" = "$RELEASE_COMMIT"
           release=$(gh api "repos/$GH_REPO/releases/tags/$tag")
           jq -e '.draft == false' <<< "$release" > /dev/null
 
