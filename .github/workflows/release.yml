@@ -1,0 +1,87 @@
+name: Package Chrome release
+
+on:
+  release:
+    types: [published]
+  # To retry a published release, run this workflow on the same tag.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: chrome-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a version tag on main
+        run: |
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Unit tests and packaging use only Node.js and system tools.
+      - run: npm test
+
+      - name: Build and verify the Chrome ZIP
+        run: |
+          npm run package
+          npm run verify:release -- "$GITHUB_REF_NAME"
+          sha256sum --check Kiku-Chrome.zip.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Kiku-Chrome.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # This job never checks out code or extracts the extension.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Kiku-Chrome.zip
+          skip-decompress: true
+
+      - name: Attach the ZIP and checksum to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          release=$(gh api "repos/$GH_REPO/releases/tags/$tag")
+          jq -e '.draft == false' <<< "$release" > /dev/null
+
+          sha256sum Kiku-Chrome.zip > Kiku-Chrome.zip.sha256
+          for file in Kiku-Chrome.zip Kiku-Chrome.zip.sha256; do
+            digest=$(jq -r --arg file "$file" '.assets[] | select(.name == $file) | .digest' <<< "$release")
+            if [[ -z "$digest" ]]; then
+              gh release upload "$tag" "$file"
+            elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
+              echo "::error::Refusing to replace $file on $tag. Publish a new version."
+              exit 1
+            fi
+          done

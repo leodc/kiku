@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings } from '../extension/lib/history.js';
+import { InvalidEnvelopeError, seal, unseal } from '../extension/lib/vault.js';
+
+// Node 22 lacks Web Locks. Each named queue mirrors the exclusive locks used by the panels.
+if (!navigator.locks) {
+  const queues = new Map();
+  navigator.locks = {
+    request(name, action) {
+      const next = (queues.get(name) ?? Promise.resolve()).then(action);
+      queues.set(name, next.catch(() => {}));
+      return next;
+    },
+  };
+}
+
+// Keep the real Web Crypto and structured clone implementations. Only IndexedDB
+// and Chrome storage are simulated.
+let storedKey;
+globalThis.indexedDB = {
+  open() {
+    const request = {
+      result: {
+        close() {},
+        transaction() {
+          return {
+            objectStore() {
+              return {
+                get() {
+                  const result = { result: structuredClone(storedKey) };
+                  queueMicrotask(() => result.onsuccess());
+                  return result;
+                },
+                add: key => {
+                  assert.equal(storedKey, undefined);
+                  storedKey = structuredClone(key);
+                  queueMicrotask(() => this.oncomplete());
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  },
+};
+
+function storage() {
+  const data = { profile: { saveHistory: true }, unrelated: 42 };
+  globalThis.chrome = { storage: { local: {
+    async get(key) { return structuredClone(key ? { [key]: data[key] } : data); },
+    async set(changes) { Object.assign(data, structuredClone(changes)); },
+    async remove(keys) { for (const key of [keys].flat()) delete data[key]; },
+    async getBytesInUse() { return Buffer.byteLength(JSON.stringify(data)); },
+  } } };
+  return data;
+}
+
+const turn = {
+  time: '00:04', text: '元気ですか？', translation: 'How are you?', reading: 'Genki desu ka?', addressed: true,
+  reply: { es: 'Bien.', romaji: 'Genki desu.', ja: '元気です。' },
+};
+const meeting = (overrides = {}) => recordMeeting({
+  source: 'meet', startedAt: Date.now(), target: 'en', turns: [turn], ...overrides,
+});
+
+test('the profile vault binds values to their storage labels and reopens with the same key', async () => {
+  const label = 'profile:aliases';
+  const aliases = 'Mina, ミナ';
+  const [a, b] = await Promise.all([seal(aliases, label), seal(aliases, label)]);
+  assert.equal(storedKey.extractable, false);
+  assert.equal(storedKey.algorithm.name, 'AES-GCM');
+  assert.notEqual(a.iv, b.iv);
+  assert.ok(!JSON.stringify(a).includes(aliases));
+  const otherPanel = await import('../extension/lib/vault.js?another-panel');
+  assert.equal(await otherPanel.unseal(a, label), aliases);
+  await assert.rejects(unseal(a, 'meeting:another'), InvalidEnvelopeError);
+  await assert.rejects(unseal({ ...a, data: b.data }, label), InvalidEnvelopeError);
+  await assert.rejects(unseal({}, label), InvalidEnvelopeError);
+});
+
+test('only completed Meet turns and explicitly selected fields enter a snapshot', () => {
+  for (const invalid of [
+    { source: 'video' }, { source: undefined }, { startedAt: NaN }, { target: 'ja' },
+    { turns: [] }, { turns: [{ text: 'pending', preview: 'draft caption', error: 'private' }] }, { turns: [null, { ...turn, text: ' ' }] },
+  ]) assert.equal(meeting(invalid), null);
+
+  const element = {};
+  element.self = element;
+  const record = meeting({
+    aliases: 'private', context: 'private', apiKey: 'private', url: 'private', audio: 'private',
+    turns: [{ text: 'untranslated' }, {
+      ...turn, element, history: ['private'], reason: 'private', error: 'private',
+      reply: { ...turn.reply, extra: 'private' },
+    }],
+  });
+  assert.deepEqual(record.turns, [turn]);
+  assert.doesNotMatch(JSON.stringify(record), /private/);
+  assert.equal(meeting({ turns: [{ ...turn, text: 'sk-fake-api-key-for-tests' }] }).turns[0].text, '[redacted]');
+});
+
+test('saving requires explicit opt-in and never writes a plaintext fallback', async () => {
+  const data = storage();
+  const record = meeting();
+  for (const flag of [false, undefined, 'true']) {
+    data.profile.saveHistory = flag;
+    assert.equal(await saveMeeting(record), false);
+  }
+  data.profile.saveHistory = true;
+  assert.equal(await saveMeeting(null), false);
+  assert.equal(await saveMeeting({ ...record, source: 'video' }), false);
+  assert.equal(await saveMeeting(record), true);
+  assert.doesNotMatch(JSON.stringify(data), /How are you|元気|Genki/);
+  assert.deepEqual(await listMeetings(), [record]);
+  chrome.storage.local.set = async () => { throw new Error('Storage full'); };
+  await assert.rejects(saveMeeting(meeting()), /Storage full/);
+  assert.deepEqual(await listMeetings(), [record]);
+});
+
+test('incremental saves preserve concurrent meetings, and deletion leaves unrelated data intact', async () => {
+  const data = storage();
+  const a = meeting({ startedAt: Date.now() - 5000 });
+  const b = meeting();
+  const updated = meeting({ ...a, turns: [turn, { ...turn, time: '01:10' }] });
+  await Promise.all([saveMeeting(a), saveMeeting(b), saveMeeting(updated)]);
+  assert.deepEqual(await listMeetings(), [b, updated]);
+  await deleteMeeting(a.id);
+  assert.deepEqual(await listMeetings(), [b]);
+  await clearMeetings();
+  assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+});
+
+test('expired, corrupt, and misplaced ciphertext is pruned without losing valid meetings', async t => {
+  const data = storage();
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const expired = meeting({ startedAt: now - 30 * 86400000 });
+  assert.equal(await saveMeeting(expired), false);
+  const valid = meeting();
+  await saveMeeting(valid);
+  const saved = data['meeting:' + valid.id];
+  data['meeting:wrong-id'] = structuredClone(saved);
+  data['meeting:expired'] = { ...saved, startedAt: expired.startedAt };
+  data['meeting:corrupt'] = { ...saved, payload: {} };
+  assert.deepEqual(await listMeetings(), [valid]);
+  assert.deepEqual(Object.keys(data).filter(key => key.startsWith('meeting:')), ['meeting:' + valid.id]);
+  saved.startedAt--;
+  assert.deepEqual(await listMeetings(), []);
+});
+
+test('retains the newest twenty meetings and removes the oldest from disk', async () => {
+  const data = storage();
+  const now = Date.now();
+  const records = Array.from({ length: 21 }, (_, i) => meeting({ startedAt: now - i }));
+  for (const record of records.slice().reverse()) await saveMeeting(record);
+  assert.deepEqual(await listMeetings(), records.slice(0, 20));
+  assert.equal(data['meeting:' + records.at(-1).id], undefined);
+});
+
+test('bounds long transcripts and total encrypted storage, keeping the most recent turns', async () => {
+  const data = storage();
+  const long = { ...turn, text: '会'.repeat(350000) };
+  const record = meeting({ turns: [long, long, turn] });
+  assert.ok(record.truncated);
+  assert.equal(record.turns.length, 2);
+  assert.deepEqual(record.turns.at(-1), turn);
+  const now = Date.now();
+  for (let i = 4; i >= 1; i--) await saveMeeting(meeting({ turns: [long], startedAt: now - i }));
+  const saved = await listMeetings();
+  assert.deepEqual(saved.map(item => item.startedAt), [now - 1, now - 2, now - 3]);
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 5 * 1024 * 1024);
+});

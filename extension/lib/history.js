@@ -1,0 +1,130 @@
+import { InvalidEnvelopeError, seal, unseal } from './vault.js';
+
+const prefix = 'meeting:';
+const maxMeetings = 20;
+const maxAge = 30 * 24 * 60 * 60 * 1000;
+const maxBytes = 5 * 1024 * 1024;
+const maxMeetingBytes = 2 * 1024 * 1024;
+const encoder = new TextEncoder();
+const bytes = value => encoder.encode(JSON.stringify(value)).length;
+const validId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id) && !id.startsWith('sk-');
+const clean = value => typeof value === 'string' ? value.trim().replace(/\bsk-[\w-]{12,}/g, '[redacted]') : '';
+
+// Copy only completed turns. A live turn can contain DOM nodes, internal history,
+// and errors. A session also contains notes and a credential.
+function snapshot(turn) {
+  if (!turn) return null;
+  const text = clean(turn.text);
+  const translation = clean(turn.translation);
+  if (!text || !translation) return null;
+  const { es, romaji, ja } = turn.reply ?? {};
+  const reply = { es: clean(es), romaji: clean(romaji), ja: clean(ja) };
+  return {
+    time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
+    text, translation, reading: clean(turn.reading), addressed: turn.addressed === true,
+    reply: reply.es && reply.romaji && reply.ja ? reply : null,
+  };
+}
+
+export function recordMeeting(session) {
+  if (session?.source !== 'meet') return null;
+  const { id = crypto.randomUUID(), startedAt, target, turns } = session;
+  if (!validId(id) || !Number.isSafeInteger(startedAt) || startedAt <= 0 ||
+      !['es', 'en'].includes(target) || !Array.isArray(turns)) return null;
+
+  const record = { id, source: 'meet', startedAt, target, turns: [], truncated: session.truncated === true };
+  let size = bytes(record);
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = snapshot(turns[i]);
+    if (!turn) continue;
+    size += bytes(turn) + 1;
+    if (size > maxMeetingBytes) {
+      record.truncated = true;
+      break;
+    }
+    record.turns.push(turn);
+  }
+  if (!record.turns.length) return null;
+  record.turns.reverse();
+  return record;
+}
+
+// Each Chrome window has its own panel. Keep records independent and serialize
+// writes and eviction across panels so a cleanup cannot race a newer save.
+const locked = action => navigator.locks.request('kiku-meeting-history', action);
+let lastSavedId;
+let nextExpiry = 0;
+
+async function restore(key, entry) {
+  try {
+    const data = await unseal(entry.payload, key + ':' + entry.startedAt);
+    const record = recordMeeting(data);
+    return record && key === prefix + record.id && entry.startedAt === record.startedAt ? record : null;
+  } catch (error) {
+    if (error instanceof InvalidEnvelopeError) return null;
+    throw error;
+  }
+}
+
+async function readAndPrune() {
+  const entries = Object.entries(await chrome.storage.local.get(null))
+    .filter(([key]) => key.startsWith(prefix))
+    .sort(([, a], [, b]) => b?.startedAt - a?.startedAt);
+  const keep = [], remove = [];
+  const now = Date.now();
+  let size = 0;
+  for (const [key, entry] of entries) {
+    const startedAt = entry?.startedAt;
+    if (!Number.isSafeInteger(startedAt) || startedAt <= now - maxAge || startedAt > now ||
+        keep.length >= maxMeetings || size > maxBytes) {
+      remove.push(key);
+      continue;
+    }
+    const record = await restore(key, entry);
+    if (record) size += key.length + bytes(entry);
+    if (record && size <= maxBytes) keep.push(record);
+    else remove.push(key);
+  }
+  if (remove.length) await chrome.storage.local.remove(remove);
+  nextExpiry = keep.length ? keep.at(-1).startedAt + maxAge : 0;
+  return keep;
+}
+
+export function listMeetings() {
+  return locked(readAndPrune);
+}
+
+export async function saveMeeting(record) {
+  const safe = recordMeeting(record);
+  if (!safe || safe.startedAt <= Date.now() - maxAge || safe.startedAt > Date.now()) return false;
+  return locked(async () => {
+    const local = chrome.storage.local;
+    if ((await local.get('profile')).profile?.saveHistory !== true) return false;
+    const key = prefix + safe.id;
+    const payload = await seal(safe, key + ':' + safe.startedAt);
+    await local.set({ [key]: { startedAt: safe.startedAt, payload } });
+    // Avoid reading the entire archive for each new turn in the same meeting.
+    if (lastSavedId === safe.id && Date.now() < nextExpiry && await local.getBytesInUse(null) <= maxBytes) {
+      return true;
+    }
+    const kept = await readAndPrune();
+    lastSavedId = safe.id;
+    return kept.some(item => item.id === safe.id);
+  });
+}
+
+export function deleteMeeting(id) {
+  return locked(async () => {
+    if (validId(id)) await chrome.storage.local.remove(prefix + id);
+    lastSavedId = undefined;
+  });
+}
+
+export function clearMeetings() {
+  return locked(async () => {
+    const local = chrome.storage.local;
+    const keys = Object.keys(await local.get(null)).filter(key => key.startsWith(prefix));
+    if (keys.length) await local.remove(keys);
+    lastSavedId = undefined;
+  });
+}

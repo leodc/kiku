@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.env*
+artifacts/
+
+# Local extension package
+/Kiku-Chrome.zip
+/Kiku-Chrome.zip.sha256

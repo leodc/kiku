@@ -1,0 +1,479 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+
+const extension = fileURLToPath(new URL('../../extension', import.meta.url));
+const profile = 'Mina, ミナ';
+const fakeKey = 'sk-fake-value-for-offline-tests';
+
+async function openPanel(t, folder = extension) {
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${folder}`, `--load-extension=${folder}`],
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(5000);
+  const requests = [];
+  await context.route(/^https?:/, route => { requests.push(route.request().url()); return route.abort(); });
+  t.after(() => assert.deepEqual(requests, []));
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const page = context.pages()[0];
+  await page.goto(new URL('sidepanel.html', worker.url()).href);
+  await page.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
+  return page;
+}
+
+async function saveSettings(page) {
+  await page.click('#save-settings');
+  await page.waitForSelector('#settings-dialog', { state: 'hidden' });
+}
+
+async function reloadPanel(page) {
+  await page.reload();
+  await page.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
+}
+
+async function checkCredential(page, configured) {
+  assert.equal(await page.getAttribute('#key-status', 'data-configured'), String(configured));
+  // Escape hides a native dialog before the browser dispatches its close event.
+  await page.waitForFunction(() => document.getElementById('key').value === '');
+  const storage = await page.evaluate(async key => {
+    const contains = async area => JSON.stringify(await chrome.storage[area].get(null)).includes(key);
+    return { local: await contains('local'), session: await contains('session'), sync: await contains('sync') };
+  }, fakeKey);
+  assert.deepEqual(storage, { local: false, session: configured, sync: false });
+}
+
+test('the English setup starts empty and offers Meeting and Video', async t => {
+  const page = await openPanel(t);
+  await page.setViewportSize({ width: 320, height: 640 });
+  assert.equal(await page.getAttribute('html', 'lang'), 'en');
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), 320);
+  assert.equal(await page.inputValue('#aliases'), '');
+  assert.equal(await page.inputValue('#notes'), '');
+  assert.equal(await page.getAttribute('#es', 'aria-pressed'), 'true');
+  assert.deepEqual(await page.locator('#source option').evaluateAll(options => options.map(o => o.value)),
+    ['meet', 'video']);
+  assert.equal(await page.innerText('#start'), 'Start listening');
+  await page.selectOption('#source', 'video');
+  assert.equal(await page.innerText('#start'), 'Start translating');
+});
+
+test('sensitive fields opt out of spelling services and form history', async t => {
+  const page = await openPanel(t);
+  const fields = await page.locator('textarea, input:not([type=radio], [type=checkbox])')
+    .evaluateAll(nodes => nodes.map(({ id, spellcheck, autocomplete }) => ({ id, spellcheck, autocomplete })));
+  assert.equal(fields.length, 6);
+  for (const field of fields) {
+    assert.equal(field.spellcheck, false, field.id);
+    assert.equal(field.autocomplete, 'off', field.id);
+  }
+});
+
+test('settings cancel cleanly and save the API key only for this Chrome session', async t => {
+  const page = await openPanel(t);
+  await page.click('#start');
+  await page.waitForSelector('#key:focus');
+  assert.equal(await page.getAttribute('#key', 'type'), 'password');
+  await page.fill('#key', fakeKey);
+  await page.fill('#profile-name', 'Discard this');
+  await page.click('#reveal');
+  assert.equal(await page.getAttribute('#key', 'type'), 'text');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settings-dialog', { state: 'hidden' });
+  await checkCredential(page, false);
+  await page.click('#key-status');
+  assert.equal(await page.getAttribute('#key', 'type'), 'password');
+  assert.equal(await page.inputValue('#profile-name'), '');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await reloadPanel(page);
+  await checkCredential(page, true);
+
+  await page.click('#start');
+  await page.waitForSelector('#alert');
+  assert.match(await page.innerText('#alert'), /Google Meet/);
+  await page.click('#settings');
+  assert.equal(await page.inputValue('#key'), '');
+  await page.click('#remove-key');
+  await page.click('#settings-dialog .close');
+  await checkCredential(page, true);
+  await page.click('#settings');
+  await page.click('#remove-key');
+  await saveSettings(page);
+  await checkCredential(page, false);
+});
+
+async function hasSavedKey(page) {
+  return page.evaluate(async () => 'rememberedOpenaiKey' in await chrome.storage.local.get('rememberedOpenaiKey'));
+}
+
+test('retention changes require Save and can reuse an existing key without revealing it', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.check('#remember-key');
+  await page.click('#save-settings');
+  await page.waitForSelector('#settings-error');
+  assert.equal(await hasSavedKey(page), false);
+  await page.uncheck('#remember-key');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+
+  await page.selectOption('#source', 'video');
+  await page.click('#settings');
+  await page.check('#remember-key');
+  await page.keyboard.press('Escape');
+  await checkCredential(page, true);
+  assert.equal(await hasSavedKey(page), false);
+  await page.click('#settings');
+  assert.equal(await page.inputValue('#key'), '');
+  await page.check('#remember-key');
+  await saveSettings(page);
+  assert.equal(await hasSavedKey(page), true);
+  assert.equal(await page.innerText('#key-status span'), 'Saved here');
+
+  await reloadPanel(page);
+  await page.click('#settings');
+  await page.uncheck('#remember-key');
+  await saveSettings(page);
+  assert.equal(await hasSavedKey(page), false);
+  await checkCredential(page, true);
+  await page.evaluate(() => chrome.storage.session.clear());
+  await reloadPanel(page);
+  await checkCredential(page, false);
+});
+
+test('a stale panel cannot restore a removed key and Clear my data clears all panels', async t => {
+  const first = await openPanel(t);
+  await first.click('#settings');
+  await first.fill('#key', fakeKey);
+  await first.check('#remember-key');
+  await saveSettings(first);
+  const second = await first.context().newPage();
+  await second.goto(first.url());
+  await second.waitForFunction(() => document.querySelector('#start').onclick);
+  await second.click('#settings');
+  await second.fill('#key', 'uncommitted-replacement');
+
+  await first.click('#key-status');
+  await first.click('#remove-key');
+  await saveSettings(first);
+  await second.waitForSelector('#key-status[data-configured=false]', { state: 'attached' });
+  await second.click('#save-settings');
+  await second.waitForSelector('#settings-error');
+  assert.match(await second.innerText('#settings-error'), /another window/);
+  await second.keyboard.press('Escape');
+  await reloadPanel(first);
+  assert.equal(await hasSavedKey(first), false);
+  await checkCredential(first, false);
+
+  await first.click('#settings');
+  await first.fill('#key', fakeKey);
+  await first.check('#remember-key');
+  await saveSettings(first);
+  await second.waitForSelector('#key-status[data-configured=true]');
+  await first.click('#help');
+  await first.click('#forget');
+  await first.waitForSelector('#info', { state: 'hidden' });
+  await second.waitForSelector('#key-status[data-configured=false]');
+  assert.equal(await hasSavedKey(second), false);
+  await checkCredential(second, false);
+});
+
+test('an encryption failure saves no credential and exposes no error details', async t => {
+  const page = await openPanel(t);
+  await page.evaluate(() => {
+    crypto.subtle.encrypt = async () => { throw new Error('Private encryption error'); };
+  });
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await page.check('#remember-key');
+  await page.click('#save-settings');
+  await page.waitForSelector('#settings-error');
+  assert.doesNotMatch(await page.innerText('#settings-error'), /Private|sk-fake/);
+  await page.keyboard.press('Escape');
+  await checkCredential(page, false);
+  assert.equal(await hasSavedKey(page), false);
+});
+
+test('unreadable saved keys stay removable and cannot fall back to a stale session key', async t => {
+  const page = await openPanel(t);
+  await page.evaluate(async key => {
+    const { seal } = await import('./lib/vault.js');
+    await chrome.storage.local.set({ rememberedOpenaiKey: await seal('wrong purpose', 'profile:aliases') });
+    await chrome.storage.session.set({ openaiKey: key });
+  }, fakeKey);
+  await reloadPanel(page);
+  assert.equal(await page.getAttribute('#key-status', 'data-configured'), 'false');
+  await page.click('#settings');
+  assert.match(await page.innerText('#key-hint'), /couldn’t read/);
+  await page.click('#remove-key');
+  await saveSettings(page);
+  await reloadPanel(page);
+  assert.equal(await hasSavedKey(page), false);
+  await checkCredential(page, false);
+});
+
+test('Video isolates the meeting profile and forget clears all settings', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', profile);
+  await page.fill('#key', fakeKey);
+  await page.check('#romaji-only');
+  await saveSettings(page);
+  assert.equal(await page.inputValue('#aliases'), profile);
+  // Simulate a fresh Chrome session without assuming how preferences are encoded.
+  await page.evaluate(() => chrome.storage.session.clear());
+  await reloadPanel(page);
+  await checkCredential(page, false);
+  assert.equal(await page.inputValue('#aliases'), profile);
+  await page.click('#settings');
+  assert.ok(await page.isChecked('#romaji-only'));
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.fill('#aliases', 'Team alias');
+  await page.fill('#notes', 'Private notes');
+  await page.selectOption('#source', 'video');
+  assert.equal(await page.inputValue('#aliases'), '');
+  assert.equal(await page.inputValue('#notes'), '');
+  assert.ok(await page.isHidden('#history-open'));
+  await page.click('#en');
+  await page.click('#settings');
+  for (const id of ['profile-name', 'storage-settings', 'reply-settings']) assert.ok(await page.isHidden('#' + id));
+  assert.equal(await page.inputValue('#profile-name'), '');
+  await page.check('#show-japanese');
+  await saveSettings(page);
+  await page.selectOption('#source', 'meet');
+  assert.equal(await page.inputValue('#aliases'), 'Team alias');
+  assert.equal(await page.inputValue('#notes'), 'Private notes');
+  assert.equal(await page.getAttribute('#es', 'aria-pressed'), 'true');
+  assert.ok(await page.isVisible('#history-open'));
+  await page.selectOption('#source', 'video');
+  assert.equal(await page.getAttribute('#en', 'aria-pressed'), 'true');
+  await page.selectOption('#source', 'meet');
+  await checkCredential(page, true);
+  await reloadPanel(page);
+  assert.equal(await page.inputValue('#aliases'), 'Team alias');
+  await page.click('#settings');
+  assert.equal(await page.inputValue('#profile-name'), profile);
+  assert.ok(await page.isChecked('#romaji-only'));
+  await page.click('#settings-dialog .close');
+  await page.click('#help');
+  await page.click('#forget');
+  await page.waitForSelector('#info', { state: 'hidden' });
+  await reloadPanel(page);
+  await checkCredential(page, false);
+  assert.equal(await page.inputValue('#notes'), '');
+  assert.equal(await page.inputValue('#aliases'), '');
+  await page.click('#settings');
+  assert.equal(await page.inputValue('#profile-name'), '');
+  assert.ok(await page.isChecked('#romaji-both'));
+});
+
+test('conversation extras and suggested replies can be configured independently', async t => {
+  const page = await openPanel(t);
+  await page.evaluate(aliases => chrome.storage.local.set({ profile: { aliases, romajiOnly: true } }), profile);
+  await reloadPanel(page);
+  assert.equal(await page.inputValue('#aliases'), profile);
+  await page.click('#settings');
+  assert.ok(await page.isChecked('#romaji-only'));
+  assert.ok(!await page.isChecked('#show-romaji'));
+  assert.ok(!await page.isChecked('#show-japanese'));
+  await page.check('#show-romaji');
+  await saveSettings(page);
+  await reloadPanel(page);
+  await page.click('#settings');
+  assert.ok(await page.isChecked('#romaji-only'));
+  assert.ok(await page.isChecked('#show-romaji'));
+  assert.ok(!await page.isChecked('#show-japanese'));
+});
+
+test('the extension remembers the selected language and user-entered meeting draft', async t => {
+  const page = await openPanel(t);
+  await page.fill('#aliases', profile);
+  const notes = 'Discuss the new schedule.\nConfirm availability.';
+  await page.fill('#notes', notes);
+  await page.click('#en');
+  await reloadPanel(page);
+  assert.equal(await page.getAttribute('#en', 'aria-pressed'), 'true');
+  assert.equal(await page.inputValue('#aliases'), profile);
+  assert.equal(await page.inputValue('#notes'), notes);
+});
+
+test('the startup check can read its local manifest without any outside requests', async t => {
+  const page = await openPanel(t);
+  const worker = page.context().serviceWorkers()[0];
+  const result = await worker.evaluate(async () => {
+    const local = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    const panels = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
+    return [(await local.json()).version, chrome.runtime.getManifest().version, panels.length];
+  });
+  assert.equal(result[0], result[1]);
+  assert.equal(result[2], 0);
+});
+
+async function reloadExtension(page) {
+  await page.click('#help');
+  await page.click('#local-update summary');
+  assert.match(await page.innerText('#version'), /^Kiku \d+\.\d+\.\d+$/);
+  const context = page.context();
+  const panelURL = page.url();
+  // A command-line loaded extension works initially with Developer mode off,
+  // but Chrome disables it on reload. Mirror the documented installation
+  // steps in this test's fresh temporary profile.
+  const manager = await context.newPage();
+  await manager.goto('chrome://extensions/');
+  const devMode = manager.locator('#devMode');
+  if (!await devMode.isChecked()) await devMode.click();
+  await page.bringToFront();
+  const restarted = context.waitForEvent('serviceworker', { timeout: 10000 });
+  await page.click('#reload').catch(error => {
+    if (!page.isClosed()) throw error; // Reload tears down the panel.
+  });
+  await restarted;
+  const reopened = await context.newPage();
+  await reopened.goto(panelURL);
+  await reopened.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
+  return reopened;
+}
+
+test('unpacked builds can reload their local files and retain only the saved profile by default', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', profile);
+  await page.fill('#key', fakeKey);
+  assert.ok(!await page.isChecked('#remember-key'));
+  await saveSettings(page);
+  await checkCredential(page, true);
+  const reopened = await reloadExtension(page);
+  assert.equal(await reopened.inputValue('#aliases'), profile);
+  await checkCredential(reopened, false);
+});
+
+test('updating an unpacked extension preserves an opted-in key without exposing it', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'kiku-update-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(extension, folder, { recursive: true });
+  const page = await openPanel(t, folder);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await page.check('#remember-key');
+  await saveSettings(page);
+  const storage = await page.evaluate(async key => {
+    const { local, sync, session } = chrome.storage;
+    const saved = await local.get(null);
+    const { data, iv, v } = saved.rememberedOpenaiKey ?? {};
+    return {
+      encrypted: Boolean(data && iv && v === 1),
+      plaintext: JSON.stringify([saved, await sync.get(null)]).includes(key),
+      session: 'openaiKey' in await session.get(null),
+    };
+  }, fakeKey);
+  assert.deepEqual(storage, { encrypted: true, plaintext: false, session: false });
+
+  const file = join(folder, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  const version = [Number(manifest.version.split('.')[0]) + 1, 0, 0].join('.');
+  writeFileSync(file, JSON.stringify({ ...manifest, version }));
+  const reopened = await reloadExtension(page);
+  assert.equal(await reopened.evaluate(() => chrome.runtime.getManifest().version), version);
+  assert.equal(await reopened.getAttribute('#key-status', 'data-configured'), 'true');
+  assert.equal(await reopened.evaluate(async () => 'openaiKey' in await chrome.storage.session.get(null)), false);
+  await reopened.click('#settings');
+  assert.ok(await reopened.isChecked('#remember-key'));
+  assert.equal(await reopened.inputValue('#key'), '');
+  assert.ok(await reopened.isHidden('#reveal'));
+});
+
+test('typed translation works in both directions without sharing meeting data or starting capture', async t => {
+  const page = await openPanel(t);
+  const phrase = 'Can I share my screen?';
+  const japanese = '画面を共有してもいいですか？';
+  const reading = 'Gamen o kyōyū shite mo ii desu ka?';
+  const spanish = '¿Puedo compartir mi pantalla?';
+  await page.evaluate(({ japanese, reading, spanish }) => {
+    window.translationRequests = [];
+    window.fetch = async (url, { body }) => {
+      if (url !== 'https://api.openai.com/v1/responses') throw new Error('Unexpected request');
+      const request = JSON.parse(body);
+      window.translationRequests.push(request);
+      const answer = request.instructions.includes('into Japanese') ?
+        { translation: japanese, reading } : { translation: spanish };
+      const content = [{ type: 'output_text', text: JSON.stringify(answer) }];
+      return Response.json({ status: 'completed', output: [{ type: 'message', content }] });
+    };
+  }, { japanese, reading, spanish });
+
+  await page.fill('#aliases', 'Private alias');
+  await page.fill('#notes', 'Private notes');
+  await page.click('#translate-open');
+  assert.equal(await page.inputValue('#translate-target'), 'ja');
+  await page.click('#translate-settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  assert.ok(await page.isVisible('#translator'));
+  assert.ok(await page.isDisabled('#translate-submit'));
+  await page.fill('#translate-input', phrase);
+  assert.equal(await page.evaluate(() => window.translationRequests.length), 0);
+  await page.click('#translate-submit');
+  const output = page.locator('#translate-output');
+  assert.equal(await output.locator('p[lang="ja-Latn"]').innerText(), reading);
+  assert.equal(await output.locator('p[lang="ja"]').innerText(), japanese);
+  assert.equal(await output.locator('.copy:visible').count(), 2);
+
+  await page.selectOption('#translate-target', 'es');
+  await page.fill('#translate-input', japanese);
+  await page.press('#translate-input', 'Control+Enter');
+  assert.equal(await output.locator('p[lang="es"]').innerText(), spanish);
+  assert.equal(await output.locator('.copy:visible').count(), 1);
+  const requests = await page.evaluate(() => window.translationRequests);
+  assert.deepEqual(requests.map(r => JSON.parse(r.input)), [{ text: phrase }, { text: japanese }]);
+  assert.doesNotMatch(JSON.stringify(requests), /Private alias|Private notes/);
+  assert.match(requests[1].instructions, /into natural Mexican Spanish/);
+  assert.deepEqual(await page.evaluate(() => chrome.tabCapture.getCapturedTabs()), []);
+  const stored = await page.evaluate(async () => JSON.stringify(await Promise.all(
+    ['session', 'local', 'sync'].map(area => chrome.storage[area].get(null)),
+  )));
+  for (const text of [phrase, japanese, reading, spanish]) assert.ok(!stored.includes(text));
+  await page.click('#translator .close');
+  await page.waitForFunction(() => !document.querySelector('#translate-input').value);
+  assert.equal(await output.textContent(), '');
+  assert.equal(await page.inputValue('#notes'), 'Private notes');
+});
+
+test('typed translation hides error details and cancels the pending retry on Escape', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.evaluate(() => {
+    let first = true;
+    window.fetch = async (url, { signal }) => {
+      if (first) {
+        first = false;
+        return new Response('Private provider details', { status: 429 });
+      }
+      window.pendingTranslation = signal;
+      return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    };
+  });
+  await page.click('#translate-open');
+  await page.fill('#translate-input', 'Please repeat that.');
+  await page.click('#translate-submit');
+  await page.waitForSelector('#translate-error');
+  assert.doesNotMatch(await page.innerText('#translate-error'), /Private provider details/);
+  await page.click('#translate-submit');
+  await page.waitForFunction(() => window.pendingTranslation && !window.pendingTranslation.aborted);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.pendingTranslation.aborted);
+  await page.click('#translate-open');
+  assert.equal(await page.inputValue('#translate-input'), '');
+  assert.ok(await page.isHidden('#translate-error'));
+  assert.ok(await page.isDisabled('#translate-submit'));
+});

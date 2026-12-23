@@ -1,0 +1,92 @@
+# Test Kiku and troubleshoot translation
+
+| Option | What you can check | API access and cost |
+| --- | --- | --- |
+| **Translate** in the extension | Translation of typed text with no meeting or tab capture required | Requires a personal key and incurs API charges |
+| **Video** | Japanese speech recognition and translation from an authorized web video | Requires a personal key and incurs API charges |
+| `npm test` and `npm run test:browser` | Application logic, tab capture, WebRTC and the panel in Chromium with controlled inputs | No key or live API calls |
+
+## Check your settings offline
+
+Load Kiku in a temporary Chrome profile so your own aliases and history stay intact.
+
+1. Click the gear to open **Settings**. Enter a name and click **Save changes**. Select **Meeting** and check that the saved name appears.
+2. Override the name and add temporary meeting notes. Switch to **Video**. The name and notes fields should disappear. Switch back to **Meeting** and check that your draft is intact. Click **Use my profile** to restore the default name.
+3. Check that **Save meeting history** is off. Click **History** and verify the empty view. Open **History settings**, enable saving, save changes and reopen the panel. Check that the name and history selection persist. Turn saving back off after testing.
+
+## Check key storage offline
+
+Use a temporary Chrome profile and a dummy value. Keep audio capture and translation off.
+
+1. In **Settings**, verify that **Remember key on this device** is off. Enter the dummy value, save, then use **? → Update from folder → Reload Kiku**. Reopen Kiku and check that it asks for a key.
+2. Enter the dummy value and save again. Switch to **Video**, reopen **Settings**, leave the key field blank, check **Remember key on this device** and save.
+3. Reload Kiku, then restart Chrome. After each step, reopen the same installation. Check that the key remains configured and its value stays hidden.
+4. Uncheck the option and save. Verify that the key stays configured for this session. Reload Kiku and check that the key is gone.
+5. Save a dummy key with the option enabled. Select **Remove key → Save changes** and verify that the key stays absent after a reload. Repeat with **? → Clear my data**.
+
+## Test meeting history without a call
+
+Run the following tests in the repository root. They use synthetic data and temporary profiles with no API charges.
+
+```sh
+node --test tests/history.test.js tests/browser/history.test.js tests/browser/live.test.js
+```
+
+The [archive tests](../tests/history.test.js) cover opt-in, encryption, isolation, expiry, size and count limits. The [panel tests](../tests/browser/history.test.js) migrate aliases, reopen a temporary Chromium profile, search for matching translations and replies, and test deletion. The [live tests](../tests/browser/live.test.js) simulate both modes and exercise meeting replies without a real call. The [Video tests](../tests/browser/video.test.js) check draft isolation and navigation using synthetic audio. Read the [privacy guide](privacy.html) before trying any of these flows with real data.
+
+To inspect test records manually in a profile that already has them, open **History** and search for a word from a translation, a Japanese phrase or a suggested reply. Select the matching meeting and expand **Suggested reply**. Turn saving off to verify that existing meetings remain available. Use expendable test data to check **Delete**, **Clear history** and **? → Clear my data**. The last option also clears your profile and API key, including any saved copy.
+
+## Translate a sentence without a meeting
+
+This check uses the paid API. Use fictional text that you can share with OpenAI.
+
+1. Click **Translate** on the extension’s setup screen. If you need a key, click **Add API key** and save it in **Settings**. Open **Translate text** again if needed. No tab capture should start.
+2. Leave **Translate to** set to **Japanese**. Type a sentence in English or Spanish and click **Translate**. Check for both Japanese and rōmaji, regardless of the conversation and reply settings.
+3. Select **Spanish** or **English**. Enter a Japanese sentence and press Ctrl+Enter or Cmd+Enter. Check that the result is in your chosen language.
+4. Check that the input accepts up to 2,000 characters. Press Escape or close the dialog, then reopen it. Both the input and result should be empty.
+
+## Check video tab access without an API key
+
+1. On an eligible video tab, click the Kiku toolbar icon and select **Video**. Look for **Video tab ready**.
+2. Leave the panel open. Open a second video in a new tab. Check for **Allow access to this tab** and a disabled **Start translating** button.
+3. Click the Kiku fox in Chrome’s toolbar on the second tab. The panel should show **Video tab ready** and enable **Start translating**. Check that audio capture has not started.
+
+## Check live translation in Video
+
+Follow the [Video guide](../README.md#watch-a-video) with a Japanese clip you have permission to process. This uses the paid API. In **Meeting**, check the **History** list before switching to **Video**.
+
+1. Select **Video**, pick a translation language and click **Start translating**. Play the clip with sound. The meter should move and the translation should appear as the speaker talks.
+2. Listen through a question. Video should show a translation with no question badge, **Suggest** button or reply card.
+3. Enable **Japanese** and **Rōmaji** in **Settings → Conversation**. Original Japanese should appear for earlier turns. New translations should include readings. Kiku never requests missing readings for earlier turns.
+4. Click **Translate** while the video plays. Leave the dialog open for a sentence, then close it. Check that live translation continued.
+5. Click **Stop** and **Back to setup**. Switch to **Meeting**. Check that your meeting draft is intact and that **History** contains no new record for the video.
+
+To compare translation delays, use the same clip, playback speed, target language and reading preferences. For several sentences, note the interval from the end of speech to the first visible translated words. Track the time to the complete translation separately. Network and provider response times can vary between runs.
+
+## Check Meeting replies
+
+The [live integration tests](../tests/browser/live.test.js) exercise the Meeting flow with simulated speech and model responses. To check it during an authorized Google Meet call, follow [Your first meeting](../README.md#your-first-meeting).
+
+1. Enter your aliases and notes you can share with OpenAI. Get permission before you click **Start listening**.
+2. When a speaker directs a question to you by name, check for a translation and a suggested reply grounded in your notes. A question for someone else should still be translated.
+3. If Kiku misses a question, click **Suggest** to request a reply. Enable **Japanese** under **Settings → Conversation** to check the original transcript for misheard names.
+4. In **Settings → Suggested replies**, select **Rōmaji only**. The reply should include Spanish and rōmaji. Switch back to **Rōmaji + Japanese** to restore the Japanese script. Neither setting should change the conversation.
+
+## Troubleshooting
+
+- **Video asks for access, even on YouTube.** Keep the video tab active and click the Kiku fox in Chrome’s toolbar or choose **Extensions → Kiku**. Selecting **Video** alone cannot grant access. Wait for **Video tab ready** and click **Start translating**. You can leave the panel open.
+- **Kiku asks you to check the tab.** Wait for the page to load. Use **Meeting** for Google Meet and **Video** for other eligible HTTPS pages.
+- **The meter stays flat.** Check that the tab and player are unmuted and that no other app is capturing the tab. Protected playback can prevent Chrome from sharing audio. Use an authorized, unprotected clip to check whether capture works elsewhere.
+- **The meter moves but the connection fails.** Check your API balance, access to Realtime and Responses, and whether your network allows WebRTC. Keep your key and the contents of network requests private.
+- **Capture stops unexpectedly.** Reloading or navigating away ends capture. Video normally stops when the URL changes. Seeking within the same YouTube watch page should keep capture active when the video ID stays the same.
+- **Capture continues after playback pauses.** Click **Stop** to end capture. Switching tabs, pausing the player or a new clip playing at the same URL can leave capture running.
+
+## Check a local update
+
+This is an unpacked installation. Check the version under **?**. If you use the optional [macOS user job](RELEASING.md), run `bash scripts/mac-update.sh update --dry-run` from the repository root to verify a tagged release over Git and SSH without installing it. This check needs GitHub SSH access and a published version tag. Ordinary commits do not trigger a release.
+
+Once new files are in the loaded folder, stop listening and copy any drafts you need. Restart Chrome to activate them automatically or use **? → Update from folder → Reload Kiku** in each profile. Confirm the new version, saved profile and previous history. Kiku should clear drafts and session-only keys and restore [remembered keys](#check-key-storage-offline) in the same profile. Neither restarting Chrome nor opening Kiku should capture audio. The user must start listening explicitly.
+
+## Automated tests
+
+Follow the [development guide](../CONTRIBUTING.md). Browser tests load the extension in temporary profiles with simulated meeting and video pages. Chromium captures synthetic tones and sends real audio packets between local WebRTC peers. The tests simulate transcription and interpretation responses. They do not measure recognition accuracy or provider latency.

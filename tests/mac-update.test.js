@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('../scripts/mac-update.sh', import.meta.url));
+const read = path => readFileSync(path, 'utf8');
+
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), 'Kiku & mock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const origin = join(home, 'remote');
+  const bin = join(home, 'bin');
+  const root = join(home, 'Library/Application Support/Kiku');
+  const live = join(root, 'extension');
+  const plist = join(home, 'Library/LaunchAgents/com.leodc.kiku.update.plist');
+  mkdirSync(bin);
+  mkdirSync(join(origin, 'extension'), { recursive: true });
+  const env = { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const git = (...args) => execFileSync('git', args, { cwd: origin, env, stdio: 'pipe' });
+  git('init', '-q', '--template=', '-b', 'main');
+  git('config', 'user.name', 'Kiku Test');
+  git('config', 'user.email', 'test@example.invalid');
+  writeFileSync(join(origin, 'extension/background.js'), '// worker');
+  writeFileSync(join(origin, 'extension/sidepanel.html'), 'Kiku');
+  writeFileSync(join(origin, 'update.sh'), 'touch "$HOME/executed"');
+  function release(version, tag = 'v' + version) {
+    writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({ manifest_version: 3, version }));
+    git('add', '.');
+    git('commit', '-qm', 'Release ' + version);
+    git('tag', '-a', tag, '-m', tag);
+  }
+
+  // Substitute a local fixture for exactly the expected SSH remote. Git can
+  // never access the network and launchctl never contacts a real launch agent.
+  const mock = (name, content) => writeFileSync(join(bin, name), content, { mode: 0o700 });
+  mock('git', `#!/bin/bash
+set -eu
+[[ "$GIT_ALLOW_PROTOCOL" == ssh && "$GIT_TERMINAL_PROMPT" == 0 && "$GIT_SSH_COMMAND" == *BatchMode=yes* ]] || exit 8
+export GIT_ALLOW_PROTOCOL=file
+args=()
+for arg in "$@"; do
+  if [[ "$arg" == git@github.com:leodc/kiku.git ]]; then arg="$HOME/remote"; fi
+  args+=("$arg")
+done
+exec "$REAL_GIT" "\${args[@]}"
+`);
+  mock('launchctl', `#!/bin/bash
+echo "$1" >> "$HOME/jobs"
+case "$1" in
+  print) test -e "$HOME/loaded" ;;
+  bootstrap) test -f "$3" && touch "$HOME/loaded" ;;
+  bootout) rm "$HOME/loaded" ;;
+  *) exit 1 ;;
+esac
+`);
+  if (process.platform !== 'darwin') {
+    mock('plutil', `#!/usr/bin/env node
+const value = JSON.parse(require('node:fs').readFileSync(process.argv.at(-1)))[process.argv[3]];
+if (value === undefined) process.exit(1);
+console.log(value);
+`);
+  }
+  const run = (...args) => spawnSync('/bin/bash', [script, ...args], {
+    cwd: home, encoding: 'utf8',
+    env: { ...env, PATH: bin + ':' + env.PATH, REAL_GIT: execFileSync('which', ['git'], { encoding: 'utf8' }).trim() },
+  });
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const reject = match => {
+    const result = run('update');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, match);
+  };
+  const installed = () => JSON.parse(read(join(live, 'manifest.json'))).version;
+  return { home, origin, root, live, plist, git, release, ok, reject, installed };
+}
+
+test('dry runs, one-time updates, and daily scheduling stay separate and use the trusted script', t => {
+  const { home, root, live, plist, git, release, ok, installed } = fixture(t);
+  release('0.9.0');
+  git('tag', 'v3.0.0-beta');
+  assert.match(ok('update', '--dry-run'), /Verified v0.9.0/);
+  assert.equal(existsSync(root), false);
+  ok('update');
+  assert.equal(installed(), '0.9.0');
+  assert.equal(existsSync(plist), false);
+  assert.equal(existsSync(join(home, 'jobs')), false);
+  writeFileSync(join(live, '.DS_Store'), 'Finder metadata');
+  release('0.10.0');
+  ok('install');
+  assert.equal(installed(), '0.10.0');
+  assert.equal(read(join(live, '.DS_Store')), 'Finder metadata');
+  assert.match(read(plist), /Kiku &amp; mock-/);
+  assert.match(read(plist), /StartCalendarInterval/);
+  assert.equal(read(join(root, 'update.sh')), read(script));
+  assert.ok(!existsSync(join(live, '.git')) && !existsSync(join(home, 'executed')));
+  assert.match(ok('update'), /up to date/);
+  ok('uninstall');
+  assert.match(read(join(home, 'jobs')), /bootstrap[\s\S]*bootout/);
+  assert.equal(existsSync(plist), false);
+  assert.equal(installed(), '0.10.0');
+  ok('uninstall');
+});
+
+test('declines changed or removed tags, mismatched versions and local edits', t => {
+  const { live, git, release, ok, reject, installed } = fixture(t);
+  release('1.0.0');
+  ok('update');
+  release('1.1.0', 'v1.2.0');
+  reject(/version must match/);
+  git('tag', '-d', 'v1.2.0');
+  git('tag', 'v1.1.0');
+  const file = join(live, 'sidepanel.html');
+  writeFileSync(file, 'local changes');
+  reject(/Local changes/);
+  assert.equal(read(file), 'local changes');
+  writeFileSync(file, 'Kiku');
+  ok('update');
+  git('tag', '-d', 'v1.1.0');
+  reject(/moved or removed/);
+  git('tag', 'v1.1.0', 'HEAD~1');
+  reject(/moved or removed/);
+  assert.equal(installed(), '1.1.0');
+});
+
+test('rejects off-main releases and refuses local and downloaded symlinks', t => {
+  const { root, live, origin, git, release, ok, reject, installed } = fixture(t);
+  release('1.0.0');
+  ok('update');
+  git('checkout', '-qb', 'other');
+  release('2.0.0');
+  reject(/not on main/);
+  git('checkout', '-q', 'main');
+  symlinkSync('/tmp', join(origin, 'extension', 'link'));
+  release('3.0.0');
+  reject(/Unsafe extension tree/);
+  assert.equal(installed(), '1.0.0');
+  symlinkSync('/tmp', join(live, 'link'));
+  reject(/Unsafe local extension tree/);
+  symlinkSync('/tmp', join(root, 'update.sh'));
+  reject(/symbolic link/);
+});

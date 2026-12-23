@@ -1,0 +1,434 @@
+import { meetingHistory } from './lib/meeting-history.js';
+import { textTranslator } from './lib/translator.js';
+import { settingsMenu } from './lib/settings.js';
+import { captureTab, inspectCaptureTab } from './lib/capture.js';
+import { startTranscription } from './lib/transcription.js';
+import { conversation } from './lib/conversation.js';
+
+const byId = id => document.getElementById(id);
+const feed = byId('feed');
+const status = byId('status');
+const notes = byId('notes');
+const aliases = byId('aliases');
+let target = 'es';
+let source = 'meet';
+let meetingDraft = {};
+let videoTarget;
+const meetingPrivacy = byId('privacy').textContent;
+let draftKey;
+let current;
+let toastTimer;
+let guideRevision = 0;
+
+const settings = settingsMenu({
+  isVideo: () => source === 'video',
+  isListening: () => Boolean(current && !current.controller.signal.aborted),
+  onKeyChanged: () => {
+    translator.keyChanged();
+    finish('Kiku stopped listening because the OpenAI API key changed.');
+  },
+  onChange: profile => {
+    const follow = nearBottom();
+    const panel = byId('panel');
+    panel.classList.toggle('romaji-only', profile.romajiOnly);
+    panel.classList.toggle('show-japanese', profile.showJapanese);
+    panel.classList.toggle('show-romaji', profile.showRomaji);
+    showAliases();
+    if (!profile.saveHistory) archive.end();
+    byId('history-notice').hidden = source !== 'meet' || !profile.saveHistory;
+    if (follow) scrollDown();
+    alertUser('');
+  },
+});
+
+const archive = meetingHistory({ settings, appendLine, toast });
+const translator = textTranslator({ settings, appendLine });
+
+function toast(text) {
+  const box = byId('toast');
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 1900);
+}
+
+function saveDraft() {
+  byId('count').textContent = notes.value.length;
+  if (source === 'video') {
+    videoTarget = target;
+    return;
+  }
+  meetingDraft.context = notes.value;
+  meetingDraft.target = target;
+  if (!draftKey) return;
+  chrome.storage.session.set({
+    [draftKey]: meetingDraft,
+  }).catch(() => toast('Kiku couldn’t save the draft for this session.'));
+}
+
+function showAliases() {
+  const override = meetingDraft.aliases;
+  aliases.value = source === 'video' ? '' : override ?? settings.aliases;
+  byId('use-profile').hidden = override === undefined || !settings.aliases;
+}
+
+function saveAliases() {
+  if (source !== 'meet') return;
+  if (aliases.value === settings.aliases) delete meetingDraft.aliases;
+  else meetingDraft.aliases = aliases.value;
+  showAliases();
+  saveDraft();
+}
+
+async function refreshVideoGuide() {
+  if (current || source !== 'video') return;
+  const revision = ++guideRevision;
+  const { error, needsAccess } = await inspectCaptureTab('video');
+  if (current || source !== 'video' || revision !== guideRevision) return;
+
+  const guide = byId('video-guide');
+  guide.classList.toggle('ready', !error);
+  guide.querySelector('use').setAttribute('href', needsAccess ? '#i-lock' : error ? '#i-play' : '#i-check');
+  guide.querySelector('h2').textContent = needsAccess ? 'Allow access to this tab' :
+    error ? 'Check the video tab' : 'Video tab ready';
+  guide.querySelector('p').textContent = error ||
+    'Click Start translating and play the video with sound. Some protected players can block audio capture.';
+  byId('start').disabled = Boolean(error);
+}
+
+function changeSource() {
+  if (current) return;
+  source = byId('source').value;
+  const video = source === 'video';
+  byId('panel').classList.toggle('video', video);
+  byId('history-open').hidden = byId('meeting-fields').hidden = byId('meeting-title').hidden = video;
+  byId('video-guide').hidden = byId('video-title').hidden = !video;
+  byId('start').disabled = video;
+  refreshVideoGuide();
+  byId('history-notice').hidden = video || !settings.saveHistory;
+  alertUser('');
+  showAliases();
+  notes.value = video ? '' : meetingDraft.context || '';
+  byId('count').textContent = notes.value.length;
+  setTarget(video ? videoTarget ?? target : meetingDraft.target ?? 'es');
+  byId('source-picker').querySelector('use').setAttribute('href', video ? '#i-play' : '#i-camera');
+  byId('start').querySelector('span').textContent = video ? 'Start translating' : 'Start listening';
+  byId('privacy').textContent = video ?
+    'Only use audio you can share with OpenAI. Kiku sends tab audio and transcripts for translation. Video captions aren’t saved. API charges apply.' :
+    meetingPrivacy;
+}
+
+function setTarget(lang) {
+  target = lang;
+  for (const id of ['es', 'en']) byId(id).setAttribute('aria-pressed', id === lang);
+}
+
+function showDetails() {
+  if (source !== 'meet' || !current) return;
+  const data = current.options;
+  byId('who').textContent = data.aliases || 'No aliases';
+  byId('what').textContent = data.context || 'No notes';
+  byId('details').showModal();
+}
+
+function alertUser(message) {
+  const alert = byId('alert');
+  alert.textContent = message || '';
+  alert.hidden = !message;
+  if (message) alert.scrollIntoView({ block: 'center' });
+}
+
+function elapsed(start) {
+  const seconds = Math.floor((performance.now() - start) / 1000);
+  return [Math.floor(seconds / 60), seconds % 60].map(v => String(v).padStart(2, '0')).join(':');
+}
+
+function nearBottom() {
+  return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 38;
+}
+
+function scrollDown() {
+  feed.scrollTop = feed.scrollHeight;
+  byId('latest').hidden = true;
+}
+
+function showPartial(text) {
+  const follow = nearBottom();
+  byId('waiting').hidden = Boolean(text || byId('turns').childElementCount);
+  byId('partial').hidden = byId('listening').hidden = !text;
+  byId('partial').textContent = text;
+  if (follow) scrollDown();
+}
+
+function renderTurn(turn) {
+  archive.track(turn);
+  const follow = nearBottom();
+  byId('waiting').hidden = true;
+  if (!turn.element) {
+    const article = byId('turn').content.firstElementChild.cloneNode(true);
+    article.querySelector('time').textContent = turn.time;
+    article.querySelector('.original').textContent = turn.text;
+    article.querySelector('button').onclick = () => current.chat.select(turn);
+    turn.element = article;
+    byId('turns').append(article);
+  }
+  const article = turn.element;
+  article.querySelector('.reading').textContent = turn.reading || '';
+  const tag = article.querySelector('.tag');
+  tag.hidden = !turn.addressed;
+  tag.title = turn.reason || '';
+  const output = article.querySelector('.translation');
+  const caption = turn.translation || turn.preview;
+  output.lang = caption ? target : 'en';
+  output.textContent = [caption, turn.error].filter(Boolean).join('\n') || 'Translating…';
+  output.classList.toggle('pending', !caption && turn.pending);
+  output.classList.toggle('streaming', Boolean(turn.preview));
+  output.classList.toggle('failed', Boolean(turn.error));
+  const action = article.querySelector('button');
+  action.classList.toggle('has-reply', Boolean(turn.reply));
+  action.disabled = turn.pending;
+  action.hidden = source === 'video' ? !turn.error :
+    (!turn.reply && current.controller.signal.aborted) || (!turn.translation && turn.pending);
+  action.querySelector('span').textContent = turn.reply ? 'View reply' :
+    turn.pending ? 'Thinking…' : turn.error ? 'Retry' : 'Suggest';
+  action.title = action.querySelector('span').textContent;
+  if (follow) scrollDown();
+  else byId('latest').hidden = false;
+}
+
+function appendLine(container, field, value) {
+  const [label, lang] = {
+    es: ['Spanish', 'es'], en: ['English', 'en'], romaji: ['Rōmaji', 'ja-Latn'], ja: ['Japanese', 'ja'],
+  }[field];
+  const line = byId('line').content.firstElementChild.cloneNode(true);
+  line.dataset.field = field;
+  line.querySelector('h3').textContent = label;
+  line.querySelector('p').textContent = value;
+  line.querySelector('p').lang = lang;
+  const button = line.querySelector('button');
+  button.setAttribute('aria-label', 'Copy ' + label);
+  button.title = 'Copy ' + label;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      button.querySelector('use').setAttribute('href', '#i-check');
+      setTimeout(() => button.querySelector('use').setAttribute('href', '#i-copy'), 1600);
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(line.querySelector('p'));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (!line.closest('dialog')) toast('Select the text to copy it.');
+    }
+  };
+  container.append(line);
+}
+
+function selectTurn(turn) {
+  const follow = nearBottom();
+  byId('turns').querySelector('.selected')?.classList.remove('selected');
+  const suggestion = byId('suggestion');
+  suggestion.hidden = !turn;
+  byId('reply').replaceChildren();
+  if (!turn) return;
+  turn.element.classList.add('selected');
+  for (const field of ['es', 'romaji', 'ja']) {
+    appendLine(byId('reply'), field, turn.reply[field]);
+  }
+  suggestion.scrollTop = 0;
+  if (follow) scrollDown();
+}
+
+function setState(state, label, stopLabel, icon) {
+  status.dataset.state = state;
+  status.textContent = label;
+  byId('stop').hidden = !stopLabel;
+  byId('stop').querySelector('span').textContent = stopLabel || '';
+  byId('stop').querySelector('use').setAttribute('href', '#i-' + icon);
+}
+
+function release() {
+  if (!current) return;
+  archive.end();
+  current.controller.abort();
+  clearInterval(current.timer);
+  current.options.apiKey = '';
+}
+
+function reset(message) {
+  release();
+  current = null;
+  byId('controls').hidden = byId('meeting').hidden = true;
+  byId('tools').hidden = byId('setup').hidden = false;
+  byId('turns').replaceChildren();
+  byId('who').textContent = byId('what').textContent = '';
+  selectTurn(null);
+  showPartial('');
+  byId('details').close();
+  alertUser(message);
+  refreshVideoGuide();
+}
+
+function finish(reason) {
+  if (!current || current.controller.signal.aborted) return;
+  if (!current.started) return reset(reason);
+  release();
+  showPartial('');
+  setState('ended', 'Listening stopped');
+  byId('monitor').hidden = true;
+  byId('translate-live-hint').hidden = true;
+  byId('back').hidden = false;
+  byId('endMessage').hidden = !reason;
+  byId('endMessage').textContent = reason || '';
+  for (const action of byId('turns').querySelectorAll('button:not(.has-reply)')) action.hidden = true;
+  for (const pending of feed.querySelectorAll('.pending, .streaming')) {
+    pending.classList.remove('streaming');
+    pending.classList.add('pending');
+    pending.lang = 'en';
+    pending.textContent = 'Translation canceled';
+  }
+  byId('waiting').querySelector('h2').textContent = 'Listening stopped';
+  byId('waiting').querySelector('p').textContent = 'Kiku didn’t detect any speech.';
+}
+
+async function start() {
+  if (current) return;
+  if (!settings.apiKey) return settings.open(true);
+  alertUser('');
+  const video = source === 'video';
+  const options = {
+    source, target, apiKey: settings.apiKey,
+    get includeReading() { return settings.showRomaji; },
+  };
+  let keywords = [];
+  if (!video) {
+    options.aliases = aliases.value.trim();
+    options.context = notes.value.trim();
+    options.names = options.aliases.split(/[,、，;]+/).map(v => v.trim()).filter(Boolean);
+    const tickets = options.context.match(/\b[A-Z][A-Z0-9]{1,12}-\d+\b/g) || [];
+    keywords = [...new Set([...options.names, ...tickets])];
+  }
+  const controller = new AbortController();
+  const { signal } = controller;
+  const chat = conversation({ options, signal, onChange: renderTurn, onSelect: selectTurn });
+  const session = current = { options, controller, chat };
+  byId('tools').hidden = byId('setup').hidden = true;
+  byId('controls').hidden = byId('meeting').hidden = false;
+  byId('back').hidden = byId('endMessage').hidden = byId('latest').hidden = true;
+  byId('monitor').hidden = false;
+  byId('level').value = 0;
+  byId('pair').textContent = 'JA → ' + target.toUpperCase();
+  byId('context').hidden = video;
+  byId('feed-title').textContent = video ? 'Live captions' : 'Conversation';
+  byId('origin').textContent = video ? 'Tab audio' : 'Google Meet audio';
+  byId('waiting').querySelector('h2').textContent = video ? 'Connecting to video' : 'Connecting to Meet';
+  byId('waiting').querySelector('p').textContent = 'Starting Japanese transcription…';
+
+  archive.begin(source, target);
+  setState('connecting', 'Connecting', 'Cancel', 'close');
+  const interrupt = reason => { if (!signal.aborted) finish(reason); };
+  try {
+    const { stream, audioContext } = await captureTab({
+      source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
+    });
+    await startTranscription({
+      stream, audioContext, signal, source, apiKey: options.apiKey, keywords,
+      onPartial: showPartial,
+      onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
+      onError: error => interrupt(error.message),
+    });
+    if (signal.aborted) return;
+    session.started = performance.now();
+    setState('live', '00:00', 'Stop', 'stop');
+    session.timer = setInterval(() => { status.textContent = elapsed(session.started); }, 1000);
+    byId('waiting').querySelector('h2').textContent = 'Waiting for audio';
+    byId('waiting').querySelector('p').textContent = video ?
+      'Play the video with sound on. Protected content may be silent.' :
+      'Translations will appear here when someone speaks Japanese.';
+  } catch (error) {
+    interrupt(error.message);
+  }
+}
+
+async function initialize() {
+  try {
+    await settings.load();
+  } catch {
+    toast('Kiku couldn’t load your settings.');
+  }
+  archive.mount();
+  byId('version').textContent = 'Kiku ' + chrome.runtime.getManifest().version;
+  // A local reload only reads files already on disk. Store builds update via Chrome.
+  chrome.management.getSelf().then(({ installType }) => {
+    if (installType !== 'development') return;
+    byId('local-update').hidden = false;
+    byId('reload').onclick = () => chrome.runtime.reload();
+  }).catch(() => {});
+  byId('source').value = 'meet';
+  try {
+    const { id } = await chrome.windows.getCurrent();
+    // A panel can stay open across tabs. A toolbar click grants access only in its own tab.
+    const refreshInWindow = ({ windowId }) => {
+      if (windowId === id) refreshVideoGuide();
+    };
+    chrome.action.onClicked.addListener(refreshInWindow);
+    chrome.tabs.onActivated.addListener(refreshInWindow);
+    chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+      if (tab.active && (change.status || change.url)) refreshInWindow(tab);
+    });
+    draftKey = 'draft:' + id;
+    const saved = (await chrome.storage.session.get(draftKey))[draftKey];
+    if (saved) {
+      meetingDraft = saved;
+    }
+  } catch {
+    toast('This draft will be lost when you close the panel.');
+  }
+  byId('source').onchange = changeSource;
+  changeSource();
+  for (const lang of ['es', 'en']) byId(lang).onclick = () => { setTarget(lang); saveDraft(); };
+  notes.oninput = saveDraft;
+  aliases.oninput = saveAliases;
+  byId('use-profile').onclick = () => {
+    delete meetingDraft.aliases;
+    showAliases();
+    saveDraft();
+  };
+  byId('help').onclick = () => byId('info').showModal();
+  for (const close of document.querySelectorAll('dialog .close')) close.onclick = () => close.closest('dialog').close();
+  byId('context').onclick = showDetails;
+  byId('forget').onclick = async () => {
+    try {
+      await settings.forget();
+      await archive.clear();
+      if (draftKey) await chrome.storage.session.remove(draftKey);
+    } catch {
+      byId('info').close();
+      return alertUser('Kiku couldn’t clear all your data. Please try again.');
+    }
+    meetingDraft = {};
+    videoTarget = undefined;
+    byId('source').value = 'meet';
+    changeSource();
+    setTarget('es');
+    byId('details').close();
+    byId('who').textContent = byId('what').textContent = '';
+    byId('info').close();
+    alertUser('');
+    toast('Panel data cleared');
+  };
+  byId('start').onclick = start;
+  byId('dismiss').onclick = () => current.chat.dismiss();
+  byId('stop').onclick = () => finish();
+  byId('back').onclick = () => reset();
+  byId('latest').onclick = scrollDown;
+  feed.onscroll = () => { byId('latest').hidden = nearBottom(); };
+  // Reflow may fire a scroll event before ResizeObserver gets notified.
+  window.addEventListener('resize', () => {
+    if (current && byId('latest').hidden) scrollDown();
+  });
+  window.addEventListener('pagehide', release);
+}
+
+initialize();

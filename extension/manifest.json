@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Kiku · Japanese Interpreter for Meetings and Videos",
+  "description": "Translate Japanese audio into Spanish or English. Follow web videos with live captions and get suggested replies in Google Meet.",
+  "version": "0.6.0",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["sidePanel", "activeTab", "tabCapture", "storage"],
+  "host_permissions": ["https://api.openai.com/*"],
+  "action": {
+    "default_title": "Open Kiku in this window"
+  },
+  "icons": {
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'"
+  }
+}

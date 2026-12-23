@@ -1,0 +1,176 @@
+import { listMeetings, saveMeeting, deleteMeeting, clearMeetings } from './history.js';
+
+const byId = id => document.getElementById(id);
+const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+export function meetingHistory({ settings, appendLine, toast }) {
+  const dialog = byId('history');
+  const search = byId('history-search');
+  const list = byId('history-list');
+  const turns = byId('history-turns');
+  const confirm = byId('history-confirm');
+  const error = byId('history-error');
+  let records = [];
+  let active;
+  let recording;
+
+  function fail() {
+    error.hidden = false;
+    error.textContent = 'Kiku couldn’t access meeting history. Try again.';
+  }
+
+  function showList() {
+    active = undefined;
+    turns.replaceChildren();
+    byId('history-back').hidden = byId('history-detail').hidden = true;
+    byId('history-home').hidden = false;
+    byId('history-note').textContent = settings.saveHistory ?
+      'On · Encrypted in this profile. Up to 20 meetings for 30 days.' :
+      'Saving is off. Turn it on in Settings before your next Meet call.';
+    byId('history-clear').hidden = search.hidden = !records.length;
+    byId('history-title').textContent = 'Meeting history';
+    const query = search.value.trim().toLowerCase();
+    list.replaceChildren();
+    for (const meeting of records) {
+      const match = meeting.turns.find(turn =>
+        [turn.translation, turn.text, turn.reading, ...Object.values(turn.reply ?? {})]
+          .some(text => text.toLowerCase().includes(query)));
+      if (!match) continue;
+      const item = element('button', '', 'history-item');
+      const count = meeting.turns.length;
+      const info = element('span', '', 'row');
+      info.append(element('time', date.format(meeting.startedAt)),
+        element('span', 'JA → ' + meeting.target.toUpperCase(), 'history-pair'));
+      const preview = element('span', match.translation, 'history-preview');
+      preview.lang = meeting.target;
+      item.append(info, preview, element('small', count + (count === 1 ? ' message' : ' messages')));
+      item.onclick = () => showMeeting(meeting);
+      list.append(item);
+    }
+    if (!list.childElementCount) list.append(element('p', query ? 'No matching meetings.' : 'No saved meetings yet.', 'history-empty'));
+    dialog.scrollTop = 0;
+  }
+
+  function showMeeting(meeting) {
+    active = meeting;
+    byId('history-home').hidden = true;
+    byId('history-back').hidden = byId('history-detail').hidden = false;
+    byId('history-title').textContent = 'Google Meet';
+    byId('history-date').textContent = date.format(meeting.startedAt);
+    turns.replaceChildren();
+    if (meeting.truncated) turns.append(element('p', 'Only the most recent messages fit in this record.', 'hint'));
+    for (const turn of meeting.turns) {
+      const row = element('article');
+      const meta = element('div', '', 'meta');
+      meta.append(element('time', turn.time));
+      if (turn.addressed) meta.append(element('span', 'For you?', 'tag'));
+      row.append(meta);
+      for (const [text, lang, style] of [
+        [settings.showJapanese && turn.text, 'ja', 'original'],
+        [settings.showRomaji && turn.reading, 'ja-Latn', 'reading'],
+        [turn.translation, meeting.target, 'translation'],
+      ]) {
+        if (!text) continue;
+        const line = element('p', text, style);
+        line.lang = lang;
+        row.append(line);
+      }
+      if (turn.reply) {
+        const details = element('details');
+        details.append(element('summary', 'Suggested reply'));
+        for (const field of settings.romajiOnly ? ['es', 'romaji'] : ['es', 'romaji', 'ja']) {
+          appendLine(details, field, turn.reply[field]);
+        }
+        row.append(details);
+      }
+      turns.append(row);
+    }
+    dialog.scrollTop = 0;
+    byId('history-back').focus();
+  }
+
+  async function refresh() {
+    error.hidden = true;
+    try {
+      const result = await listMeetings();
+      if (!dialog.open) return;
+      records = result;
+      showList();
+    } catch {
+      fail();
+    }
+  }
+
+  function askDelete() {
+    byId('confirm-title').textContent = active ? 'Delete this meeting?' : 'Clear all meeting history?';
+    confirm.showModal();
+  }
+
+  function mount() {
+    byId('history-open').hidden = false;
+    byId('history-open').onclick = () => {
+      dialog.showModal();
+      refresh();
+    };
+    dialog.onclose = () => {
+      records = [];
+      active = undefined;
+      search.value = '';
+      list.replaceChildren();
+      turns.replaceChildren();
+      byId('history-detail').hidden = true;
+    };
+    byId('history-settings').onclick = () => {
+      dialog.close();
+      settings.open();
+      byId('save-history').focus();
+    };
+    byId('history-back').onclick = showList;
+    search.oninput = showList;
+    byId('history-clear').onclick = byId('history-delete').onclick = askDelete;
+    byId('confirm-delete').onclick = async () => {
+      confirm.close();
+      try {
+        if (active) await deleteMeeting(active.id);
+        else await clearMeetings();
+        search.value = '';
+        await refresh();
+      } catch { fail(); }
+    };
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      // Deleting a meeting in another window must also stop further saves here.
+      if (recording && changes['meeting:' + recording.id]?.oldValue &&
+          !changes['meeting:' + recording.id].newValue) recording = undefined;
+      if (dialog.open && Object.keys(changes).some(key => key.startsWith('meeting:') && !changes[key].newValue)) {
+        confirm.close();
+        refresh();
+      }
+    });
+    listMeetings().catch(() => toast('Couldn’t check saved meetings.'));
+  }
+
+  function begin(source, target) {
+    recording = settings.saveHistory && source === 'meet'
+      ? { id: crypto.randomUUID(), source, target, startedAt: Date.now(), turns: [] }
+      : undefined;
+  }
+
+  function track(turn) {
+    if (!recording) return;
+    if (!turn.element) recording.turns.push(turn);
+    if (turn.pending || !turn.translation) return;
+    // saveMeeting immediately snapshots just the completed text fields and
+    // serializes writes. Closing the panel retains previously completed turns.
+    saveMeeting(recording).catch(() => toast('Couldn’t save meeting history.'));
+  }
+
+  return { mount, begin, track, end() { recording = undefined; }, clear: clearMeetings };
+}

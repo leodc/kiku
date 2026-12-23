@@ -1,0 +1,168 @@
+#!/bin/bash
+# Personal, unpacked Chrome installs only. Run this trusted local copy with Bash.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+fail() { printf 'Kiku: %s\n' "$*" >&2; exit 1; }
+
+dry=false
+case "$#:$*" in
+  '2:update --dry-run') dry=true ;;
+  1:install|1:update|1:uninstall) ;;
+  *) fail 'Usage: bash scripts/mac-update.sh install | update [--dry-run] | uninstall' ;;
+esac
+mode=$1
+[[ "$HOME" == /* && "$HOME" != / ]] || fail 'Expected an absolute home directory.'
+root="$HOME/Library/Application Support/Kiku"
+live="$root/extension"
+state="$root/release"
+runner="$root/update.sh"
+agents="$HOME/Library/LaunchAgents"
+label=com.leodc.kiku.update
+plist="$agents/$label.plist"
+domain="gui/$UID"
+remote=git@github.com:leodc/kiku.git
+for path in "$HOME" "$HOME/Library" "$HOME/Library/Application Support" "$root" \
+    "$live" "$state" "$runner" "$agents" "$plist"; do
+  [[ ! -L "$path" ]] || fail "Refusing a symbolic link at $path"
+done
+
+# Keep the schedule separate from downloaded files. Refuse to replace a different job.
+agent_xml() {
+  local escaped
+  escaped=$(printf '%s' "$runner" | sed 's/&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g')
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>$escaped</string><string>update</string>
+  </array>
+  <key>StartCalendarInterval</key><dict>
+    <key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer>
+  </dict>
+</dict></plist>
+EOF
+}
+
+if [[ "$mode" != update ]]; then
+  command -v launchctl >/dev/null || fail 'Scheduling requires macOS launchctl.'
+  if [[ -e "$plist" ]]; then
+    [[ -f "$plist" ]] && agent_xml | cmp -s - "$plist" || fail 'Unrecognized LaunchAgent. Leaving it untouched.'
+  fi
+  if [[ "$mode" == uninstall ]]; then
+    if [[ -f "$plist" ]]; then
+      if launchctl print "$domain/$label" >/dev/null 2>&1; then
+        launchctl bootout "$domain/$label"
+      fi
+      rm "$plist"
+    fi
+    echo "Daily checks removed. Your extension and files remain in $root."
+    exit 0
+  fi
+  if [[ ! -e "$plist" ]] && launchctl print "$domain/$label" >/dev/null 2>&1; then
+    fail 'A different job already uses this label.'
+  fi
+  [[ ! -e "$runner" || -f "$runner" ]] || fail 'Invalid update.sh.'
+  [[ ! -e "$runner" ]] || cmp -s "$0" "$runner" || fail 'Existing update.sh differs. Review it before installing.'
+fi
+
+if "$dry"; then
+  work=$(mktemp -d /tmp/kiku-check.XXXXXXXX)
+else
+  mkdir -p "$root"
+  mkdir "$root/.updating" || fail 'Another update is running. Check the .updating directory.'
+  work=$(mktemp -d "$root/.stage.XXXXXXXX") || { rmdir "$root/.updating"; exit 1; }
+fi
+cleanup() {
+  if [[ -d "$work/previous" ]]; then
+    if [[ ! -e "$live" ]]; then mv "$work/previous" "$live"
+    else echo "Previous copy retained in $work/previous" >&2; return
+    fi
+  fi
+  rm -rf "$work"
+  if ! "$dry"; then rmdir "$root/.updating"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# Always use an isolated bare repo with no checkout, hooks, submodules or URL rewrites.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG_PARAMETERS GIT_CONFIG GIT_SSH_VARIANT
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=0
+export GIT_ALLOW_PROTOCOL=ssh GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never
+export GIT_SSH_COMMAND='/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ConnectTimeout=15'
+git init --quiet --bare --template= "$work/repo"
+repo() { git -C "$work/repo" -c core.hooksPath=/dev/null "$@"; }
+repo fetch --quiet --no-tags --no-recurse-submodules "$remote" \
+  'refs/heads/main:refs/heads/main' 'refs/tags/v*:refs/tags/v*' ||
+  fail 'Cannot fetch release tags. Check your existing GitHub SSH access and known hosts.'
+
+tag=$(repo for-each-ref --sort=-version:refname --format='%(refname:strip=2)' refs/tags |
+  awk -F. '/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found { print; found=1 }')
+[[ -n "$tag" ]] || fail 'No stable vX.Y.Z release found.'
+printf '%s\n' "$tag" | awk -F. 'substr($1,2)+0 > 65535 || $2 > 65535 || $3 > 65535 || $0 == "v0.0.0" { exit 1 }' ||
+  fail 'Release version is outside the range supported by Chrome.'
+ref="refs/tags/$tag"
+oid=$(repo rev-parse --verify "$ref")
+main=$(repo rev-parse --verify refs/heads/main)
+repo merge-base --is-ancestor "$ref" "$main" || fail "$tag is not on main."
+
+extract() {
+  local revision=$1 dest=$2
+  # Only plain, non-executable files under extension/ can enter the live folder.
+  repo ls-tree -r "$revision:extension" | awk '
+    $1 != "100644" || $2 != "blob" || NF != 4 ||
+    $4 !~ /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\.[a-z0-9]+$/ { exit 1 }
+  ' || fail 'Unsafe extension tree.'
+  mkdir "$dest"
+  repo archive --format=tar "$revision:extension" | tar -xf - -C "$dest"
+}
+
+if [[ -e "$live" || -e "$state" ]]; then
+  [[ -d "$live" && -f "$state" ]] || fail 'Unmanaged or incomplete installation. Review the folder first.'
+  read -r old old_oid old_main < "$state"
+  [[ "$old" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$old_oid" =~ ^[0-9a-f]{40}$ && "$old_main" =~ ^[0-9a-f]{40}$ ]] ||
+    fail 'Invalid local release record.'
+  old_ref="refs/tags/$old"
+  [[ "$(repo rev-parse --verify "$old_ref")" == "$old_oid" ]] || fail "$old was moved or removed. Refusing rollback."
+  repo merge-base --is-ancestor "$old_main" "$main" || fail 'main did not fast-forward.'
+  repo merge-base --is-ancestor "$old_ref" "$ref" || fail 'Release did not fast-forward.'
+  [[ -z "$(find "$live" ! -type d ! -type f -print -quit)" ]] || fail 'Unsafe local extension tree.'
+  extract "$old_ref" "$work/original"
+  diff -qr -x .DS_Store "$work/original" "$live" >/dev/null || fail 'Local changes detected. Leaving your files untouched.'
+else
+  old=''
+fi
+
+if [[ "$old" == "$tag" ]]; then
+  echo "Kiku $tag is up to date."
+else
+  extract "$ref" "$work/new"
+  manifest="$work/new/manifest.json"
+  [[ -f "$manifest" && -f "$work/new/sidepanel.html" && -f "$work/new/background.js" ]] ||
+    fail 'Release is missing required extension files.'
+  [[ "$(plutil -extract manifest_version raw -o - "$manifest")" == 3 &&
+     "v$(plutil -extract version raw -o - "$manifest")" == "$tag" ]] || fail 'Tag and Manifest V3 version must match.'
+  if plutil -extract update_url raw -o - "$manifest" >/dev/null 2>&1; then
+    fail 'Unexpected external update URL.'
+  fi
+  if "$dry"; then echo "Verified $tag. Would install in $live."; exit 0; fi
+  printf '%s %s %s\n' "$tag" "$oid" "$main" > "$work/release"
+  if [[ -f "$live/.DS_Store" ]]; then cp "$live/.DS_Store" "$work/new/"; fi
+  if [[ -d "$live" ]]; then mv "$live" "$work/previous"; fi
+  mv "$work/new" "$live"
+  if ! mv "$work/release" "$state"; then mv "$live" "$work/new"; fail 'Cannot save the release record.'; fi
+  if [[ -d "$work/previous" ]]; then mv "$work/previous" "$work/retired"; fi
+  echo "Installed Kiku $tag in $live."
+fi
+
+if [[ "$mode" == install ]]; then
+  mkdir -p "$agents"
+  if [[ ! -e "$runner" ]]; then cp "$0" "$runner"; fi
+  if [[ ! -e "$plist" ]]; then agent_xml > "$plist"; fi
+  if ! launchctl print "$domain/$label" >/dev/null 2>&1; then
+    launchctl bootstrap "$domain" "$plist"
+  fi
+  echo "Daily checks scheduled at 10:00 local time."
+fi
