@@ -227,7 +227,7 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
   function forget(clearHistory) {
     return withProfile(async () => {
       const results = await Promise.allSettled([
-        chrome.storage.local.remove('profile'), credentials.clear(), clearDrafts(), clearHistory(),
+        chrome.storage.local.remove(['profile', 'processing']), credentials.clear(), clearDrafts(), clearHistory(),
       ]);
       const dataReset = crypto.randomUUID();
       await chrome.storage.session.set({ dataReset });

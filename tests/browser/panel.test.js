@@ -676,3 +676,33 @@ test('a stale profile editor cannot enable history again or restore erased names
   assert.equal(await second.inputValue('#profile-name'), '');
   assert.equal(await second.inputValue('#key'), '');
 });
+
+test('new panels remember the selected processor without rerouting an open panel', async t => {
+  const first = await openPanel(t);
+  await first.setViewportSize({ width: 320, height: 560 });
+  await first.selectOption('#provider', 'local');
+  await first.selectOption('#local-language', 'en');
+  await first.waitForFunction(async () => (await chrome.storage.local.get('processing')).processing?.language === 'en');
+  await reloadPanel(first);
+  assert.equal(await first.inputValue('#provider'), 'local');
+  assert.equal(await first.inputValue('#local-language'), 'en');
+  assert.ok(await first.isHidden('#key-status'));
+  assert.ok(await first.isHidden('#meeting-fields'));
+  await first.click('#translate-open');
+  await first.fill('#translate-input', 'ローカル');
+  assert.equal(await first.evaluate(() => document.body.scrollWidth), 320);
+
+  const second = await first.context().newPage();
+  await second.goto(first.url());
+  await second.waitForFunction(() => !document.body.inert);
+  assert.equal(await second.inputValue('#provider'), 'local');
+  await second.selectOption('#provider', 'openai');
+  await second.waitForFunction(async () => (await chrome.storage.local.get('processing')).processing?.provider === 'openai');
+  assert.equal(await first.inputValue('#provider'), 'local');
+  assert.equal(await first.inputValue('#translate-input'), 'ローカル');
+  await second.click('#help');
+  await second.click('#forget');
+  await first.waitForFunction(() => !document.getElementById('translate-input').value);
+  assert.ok(await second.evaluate(async () => !('processing' in await chrome.storage.local.get('processing'))));
+  assert.deepEqual(await first.evaluate(() => chrome.storage.sync.get(null)), {});
+});

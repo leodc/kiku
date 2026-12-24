@@ -70,8 +70,19 @@
         <h1 id="meeting-title">Google <br>Meet</h1>
         <h1 id="video-title" hidden>Live <br>captions</h1>
       </div>
+      <label class="row processing">
+        <span><svg aria-hidden="true"><use href="#i-globe"/></svg>Processing</span>
+        <select id="provider">
+          <option value="openai">OpenAI · Cloud</option>
+          <option value="local">Local · Mac</option>
+        </select>
+      </label>
       <div class="languages">
-        <span title="Kiku detects the spoken language as it changes"><svg aria-hidden="true"><use href="#i-globe"/></svg>Auto-detect</span>
+        <span id="auto-detect" title="Kiku detects the spoken language as it changes">Auto-detect</span>
+        <select id="local-language" aria-label="Spoken language" hidden>
+          <option value="ja">Japanese</option>
+          <option value="en">English</option>
+        </select>
         <svg><use href="#i-arrow"/></svg>
         <div class="targets" role="group" aria-label="Translate into">
           <button id="es" aria-pressed="true">Spanish</button>
@@ -79,6 +90,16 @@
         </div>
       </div>
 
+      <div id="local-guide" hidden>
+        <h2><svg aria-hidden="true"><use href="#i-lock"/></svg>On this Mac</h2>
+        <p>Apple transcribes and translates one spoken language at a time. No saved captions, suggestions or rōmaji.</p>
+        <details>
+          <summary>Set up the Mac helper</summary>
+          <p>Requires macOS 26.4 or later, installed language models and the Kiku source folder. Run this command from that folder for this extension.</p>
+          <code id="install-command"></code>
+          <p>Allow Chrome to communicate with the helper when prompted. If it is unavailable, Kiku stops.</p>
+        </details>
+      </div>
       <div id="meeting-fields">
         <div class="field">
           <div class="row">
@@ -117,13 +138,14 @@
       <div class="begin">
         <p id="history-notice" hidden>History on · Meet text saved in this profile</p>
         <button id="start" class="primary"><svg aria-hidden="true"><use href="#i-wave"/></svg><span>Start listening</span></button>
-        <p id="privacy">Ask permission first. Starting sends tab audio, transcripts, aliases and notes to OpenAI for translation and replies. API charges apply.</p>
+        <p id="privacy">Ask first. OpenAI receives tab audio, transcripts, aliases and notes. API charges apply.</p>
       </div>
     </section>
 
     <section id="meeting" aria-label="Live translation" hidden>
       <div class="toolbar row">
         <div><h1 id="feed-title" dir="auto">Conversation</h1><span id="pair"></span></div>
+        <label id="local-display" hidden><input type="checkbox" id="local-original" checked> Original</label>
         <button id="context" class="link"><svg><use href="#i-notes"/></svg>Context</button>
       </div>
       <div id="feed" tabindex="0" role="log" aria-label="Translations">
@@ -149,6 +171,7 @@
     </section>
 
     <footer id="quick-tools">
+      <span id="active-provider">OpenAI</span>
       <div id="monitor" hidden>
         <progress id="level" aria-label="Audio level" max="1" value="0"></progress>
         <span id="origin">Tab audio only</span>
@@ -159,12 +182,21 @@
       <section id="translator" aria-label="Translate text" hidden>
         <div id="translate-output" aria-live="polite"></div>
         <p id="translate-error" class="error" role="alert" hidden></p>
-        <div class="translate-row">
+        <div class="translate-route">
+          <span id="translate-provider"></span>
+          <select id="translate-source" aria-label="Translate from" title="Translate from" hidden>
+            <option value="ja">Japanese</option>
+            <option value="es">Spanish</option>
+            <option value="en">English</option>
+          </select>
+          <svg aria-hidden="true"><use href="#i-arrow"/></svg>
           <select id="translate-target" aria-label="Translate to" title="Translate to">
             <option value="ja" aria-label="Japanese in rōmaji">Rōmaji</option>
             <option value="es">Spanish</option>
             <option value="en">English</option>
           </select>
+        </div>
+        <div class="translate-row">
           <textarea id="translate-input" rows="1" maxlength="2000" aria-label="Text to translate" aria-description="Enter sends this text to OpenAI. API charges apply. Shift+Enter adds a line." placeholder="Type a phrase…" autocomplete="off" spellcheck="false" enterkeyhint="send"></textarea>
           <button id="translate-settings" class="icon" aria-label="Add API key" title="Add API key" aria-haspopup="dialog" hidden>Add key</button>
           <button id="translate-submit" class="icon" aria-label="Translate" title="Translate with OpenAI (Enter) · API charges apply" disabled><svg><use href="#i-arrow"/></svg></button>
@@ -284,7 +316,9 @@
 
   <dialog id="info">
     <div class="row"><h2>How to use Kiku</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-    <p>On the tab you want to hear, click the Kiku fox in Chrome’s toolbar or choose <b>Extensions → Kiku</b>. Do this even if the panel is open. Choose <b>Meeting</b> or <b>Video</b> in the banner and select Spanish or English. Add your OpenAI API key in <b>Settings</b>. API charges apply.</p>
+    <p>Click the Kiku fox on the tab you want to hear. Choose <b>Meeting</b> or <b>Video</b>, then choose <b>Processing</b>. The choice applies to captions and typed text. Stop listening before changing it.</p>
+    <p><b>Local · Mac</b> uses installed Apple models and the Kiku Mac helper. Pick Japanese or English as the spoken language. Stop clears the captions. No key or cloud fallback is used.</p>
+    <p><b>OpenAI · Cloud</b> sends tab audio and text to OpenAI. Add your API key in Settings. API charges apply. The following features describe OpenAI processing.</p>
     <p><b>Meeting</b> works with Google Meet. Review your aliases and notes. Ask participants for permission before you click <b>Start listening</b>. Check suggested replies before speaking, or click <b>Suggest</b> to request one.</p>
     <p>In Meet, Kiku uses visible speaking indicators to assign a number and color for this call. If labels are missing, try opening Meet’s <b>People</b> panel. Labels can be wrong when people talk over each other. Speaker numbers and the meeting title stay local.</p>
     <p><b>Video</b> adds live captions on HTTPS sites. Click <b>Start translating</b> and play the video. Use audio you may share with OpenAI. Protected content may be silent. Kiku leaves your meeting profile and notes out of video translations.</p>

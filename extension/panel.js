@@ -1,4 +1,4 @@
-import { protectStorage, loadDraft } from './lib/session.js';
+import { protectStorage, loadDraft, resetId, withProfile } from './lib/session.js';
 import { containsSecret, redactSecrets } from './lib/secrets.js';
 import { interpret, interpretPreview } from './lib/interpret.js';
 import { meetingTitle } from './lib/history.js';
@@ -9,12 +9,16 @@ import { settingsMenu } from './lib/settings.js';
 import { captureTab, inspectCaptureTab } from './lib/capture.js';
 import { startTranscription } from './lib/transcription.js';
 import { conversation } from './lib/conversation.js';
+import { prepare } from './lib/local-engine.js';
 
 const byId = id => document.getElementById(id);
 const feed = byId('feed');
 const status = byId('status');
 const notes = byId('notes');
 const aliases = byId('aliases');
+const provider = byId('provider');
+const spoken = byId('local-language');
+let local = false;
 let target = 'es';
 let source = 'meet';
 let meetingDraft = {};
@@ -31,6 +35,7 @@ const settings = settingsMenu({
   isListening: () => Boolean(current && !current.controller.signal.aborted),
   onReset: clearPanel,
   onKeyChanged: () => {
+    if (local) return;
     translator.keyChanged();
     finish('Kiku stopped listening because the OpenAI API key changed.');
   },
@@ -38,18 +43,48 @@ const settings = settingsMenu({
     const follow = nearBottom();
     const panel = byId('panel');
     panel.classList.toggle('romaji-only', profile.romajiOnly);
-    panel.classList.toggle('show-japanese', profile.showJapanese);
+    panel.classList.toggle('show-japanese', local ? byId('local-original').checked : profile.showJapanese);
     panel.classList.toggle('show-romaji', profile.showRomaji);
     showAliases();
     if (!profile.saveHistory) archive.end();
-    byId('history-notice').hidden = source !== 'meet' || !profile.saveHistory;
+    byId('history-notice').hidden = local || source !== 'meet' || !profile.saveHistory;
     if (follow) scrollDown();
     alertUser('');
   },
 });
 
 const archive = meetingHistory({ settings, appendLine, toast, speakerBadge });
-const translator = textTranslator({ settings, appendLine });
+const translator = textTranslator({ settings, appendLine, isLocal: () => local, allowLocal });
+
+// Request the optional permission directly from Start or a typed submission.
+async function allowLocal() {
+  const granted = await chrome.permissions.request({ permissions: ['nativeMessaging'] }).catch(() => false);
+  if (!granted) throw new Error('Local processing needs permission to communicate with the Mac helper. Nothing was sent.');
+  if (typeof chrome.runtime.connectNative !== 'function') {
+    throw new Error('Chrome hasn’t enabled the Mac helper in this panel. Close and reopen Kiku, then try again.');
+  }
+}
+
+// Store the default for future panels. Another window never reroutes this one.
+function saveProcessing() {
+  const processing = { provider: provider.value, language: spoken.value };
+  const generation = settings.generation;
+  withProfile(async () => {
+    if (generation === await resetId()) await chrome.storage.local.set({ processing });
+  }).catch(() => toast('Couldn’t save the processing choice. Check it next time you open Kiku.'));
+}
+
+function setProvider(value) {
+  local = value !== 'openai';
+  provider.value = local ? 'local' : 'openai';
+  translator.reset();
+  byId('panel').classList.toggle('local', local);
+  byId('panel').classList.toggle('show-japanese', local ? byId('local-original').checked : settings.showJapanese);
+  byId('active-provider').textContent = local ? 'Local' : 'OpenAI';
+  byId('settings').hidden = byId('key-status').hidden = byId('auto-detect').hidden = local;
+  byId('local-guide').hidden = spoken.hidden = !local;
+  changeSource();
+}
 
 function toast(text) {
   const box = byId('toast');
@@ -60,6 +95,7 @@ function toast(text) {
 }
 
 function saveDraft() {
+  if (local) return;
   byId('count').textContent = notes.value.length;
   if (source === 'video') {
     videoTarget = target;
@@ -76,7 +112,7 @@ function saveDraft() {
 
 function showAliases() {
   const override = meetingDraft.aliases;
-  aliases.value = source === 'video' ? '' : override ?? settings.aliases;
+  aliases.value = local || source === 'video' ? '' : override ?? settings.aliases;
   byId('use-profile').hidden = override === undefined || !settings.aliases;
 }
 
@@ -87,7 +123,7 @@ function guardMeetingInput(field) {
 }
 
 function saveAliases() {
-  if (source !== 'meet') return;
+  if (local || source !== 'meet') return;
   guardMeetingInput(aliases);
   if (aliases.value === settings.aliases) delete meetingDraft.aliases;
   else meetingDraft.aliases = aliases.value;
@@ -116,19 +152,21 @@ function changeSource() {
   source = byId('source').value;
   const video = source === 'video';
   byId('panel').classList.toggle('video', video);
-  byId('history-open').hidden = byId('meeting-fields').hidden = byId('meeting-title').hidden = video;
+  byId('meeting-title').hidden = video;
+  byId('history-open').hidden = byId('meeting-fields').hidden = video || local;
   byId('video-guide').hidden = byId('video-title').hidden = !video;
   byId('start').disabled = video;
   refreshVideoGuide();
-  byId('history-notice').hidden = video || !settings.saveHistory;
+  byId('history-notice').hidden = video || local || !settings.saveHistory;
   alertUser('');
   showAliases();
-  notes.value = video ? '' : meetingDraft.context || '';
+  notes.value = video || local ? '' : meetingDraft.context || '';
   byId('count').textContent = notes.value.length;
-  setTarget(video ? videoTarget ?? target : meetingDraft.target ?? 'es');
+  if (!local) setTarget(video ? videoTarget ?? target : meetingDraft.target ?? 'es');
   byId('source-picker').querySelector('use').setAttribute('href', video ? '#i-play' : '#i-camera');
   byId('start').querySelector('span').textContent = video ? 'Start translating' : 'Start listening';
-  byId('privacy').textContent = video ?
+  byId('privacy').textContent = local ?
+    'Ask permission first. Kiku processes tab audio and text on this Mac. Stop clears the captions.' : video ?
     'Only use audio you can share with OpenAI. Kiku sends tab audio and transcripts for translation. Video captions aren’t saved. API charges apply.' :
     meetingPrivacy;
 }
@@ -139,7 +177,7 @@ function setTarget(lang) {
 }
 
 function showDetails() {
-  if (source !== 'meet' || !current) return;
+  if (local || source !== 'meet' || !current) return;
   const data = current.options;
   byId('who').textContent = data.aliases || 'No aliases';
   byId('what').textContent = data.context || 'No notes';
@@ -193,13 +231,13 @@ function renderTurn(turn) {
     showPartial('');
     return;
   }
-  archive.track(turn);
+  if (!local) archive.track(turn);
   const follow = nearBottom();
   byId('waiting').hidden = true;
   if (!turn.element) {
     const article = byId('turn').content.firstElementChild.cloneNode(true);
     article.querySelector('time').textContent = turn.time;
-    article.querySelector('button').onclick = () => current.chat.select(turn);
+    if (!local) article.querySelector('button').onclick = () => current.chat.select(turn);
     turn.element = article;
     byId('turns').append(article);
   }
@@ -228,6 +266,14 @@ function renderTurn(turn) {
   output.classList.toggle('streaming', Boolean(turn.preview));
   output.classList.toggle('failed', Boolean(turn.error));
   const action = article.querySelector('button');
+  if (local) {
+    action.remove();
+    const turns = byId('turns');
+    if (turns.childElementCount > 200) turns.firstElementChild.remove();
+    if (follow) scrollDown();
+    else byId('latest').hidden = false;
+    return;
+  }
   action.classList.toggle('has-reply', Boolean(turn.reply));
   action.disabled = turn.pending;
   action.hidden = source === 'video' ? !turn.error :
@@ -308,6 +354,7 @@ function release() {
 function reset(message) {
   release();
   current = null;
+  provider.disabled = false;
   translator.reset();
   byId('monitor').hidden = true;
   byId('quick-tools').hidden = false;
@@ -327,7 +374,7 @@ function reset(message) {
 
 function finish(reason) {
   if (!current || current.controller.signal.aborted) return;
-  if (!current.started) return reset(reason);
+  if (local || !current.started) return reset(reason);
   release();
   showPartial('');
   setState('ended', 'Listening stopped');
@@ -359,10 +406,8 @@ function authenticated(request) {
   };
 }
 
-async function start() {
-  if (current) return;
-  if (!settings.configured) return settings.open(true);
-  alertUser('');
+async function startOpenAI(session, interrupt) {
+  const { signal } = session.controller;
   const video = source === 'video';
   const options = {
     source, target,
@@ -376,69 +421,102 @@ async function start() {
     const tickets = options.context.match(/\b[A-Z][A-Z0-9]{1,12}-\d+\b/g) || [];
     keywords = [...new Set([...options.names, ...tickets])];
   }
-  const controller = new AbortController();
-  const { signal } = controller;
   const chat = conversation({
     options, signal, onChange: renderTurn, onSelect: selectTurn,
     translate: authenticated(interpret), preview: authenticated(interpretPreview),
   });
-  const session = current = { options, controller, chat };
+  Object.assign(session, { options, chat });
+  archive.begin(source, target);
+  const apiKey = await settings.getApiKey();
+  if (signal.aborted) return;
+  if (!video && (containsSecret(options.aliases, apiKey) || containsSecret(options.context, apiKey))) {
+    throw new Error('Remove the API key from meeting notes and aliases before starting.');
+  }
+  const { stream, audioContext, meetTab } = await captureTab({
+    source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
+    onMeetingTitle(value, room) {
+      const heading = byId('feed-title');
+      if (signal.aborted || heading.title) return;
+      const title = meetingTitle(value, apiKey, room);
+      if (!title) return;
+      heading.textContent = heading.title = title;
+      archive.setTitle(title);
+    },
+  });
+  if (signal.aborted) return;
+  await startTranscription({
+    stream, audioContext, signal, source, apiKey, keywords,
+    ...(video ? {
+      onPartial: showPartial,
+      onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
+    } : {
+      getSpeaker: observeMeetSpeakers(meetTab, signal, number => {
+        byId('origin').replaceChildren(number ? speakerBadge(number) : 'Google Meet audio');
+      }),
+      onItem: item => chat.update(item, elapsed(session.started ?? performance.now())),
+      onPause: chat.closeTurn,
+    }),
+    onError: error => interrupt(error.message),
+  });
+}
+
+// Local captions arrive translated. Never construct an OpenAI conversation,
+// read a key, run a preview, or attach a history writer to this session.
+async function startLocal(session, interrupt) {
+  const { signal } = session.controller;
+  const input = spoken.value;
+  const [selected] = await Promise.all([inspectCaptureTab(source), allowLocal()]);
+  signal.throwIfAborted();
+  if (selected.error) throw new Error(selected.error);
+  const attach = await prepare({
+    input, target, signal, onError: interrupt,
+    onPartial: showPartial,
+    onFinal({ text, translation }) {
+      showPartial('');
+      renderTurn({ text, translation, sourceLanguage: input, time: elapsed(session.started ?? performance.now()) });
+    },
+  });
+  const { stream, audioContext } = await captureTab({
+    source, expected: selected, signal, onEnd: interrupt, onLevel: value => { byId('level').value = value; },
+  });
+  await attach(stream, audioContext);
+}
+
+async function start() {
+  if (current) return;
+  if (!local && !settings.configured) return settings.open(true);
+  alertUser('');
+  const video = source === 'video';
+  const session = current = { controller: new AbortController() };
+  const { signal } = session.controller;
+  provider.disabled = true;
   byId('tools').hidden = byId('setup').hidden = true;
   byId('controls').hidden = byId('meeting').hidden = false;
   byId('back').hidden = byId('endMessage').hidden = byId('latest').hidden = true;
   byId('monitor').hidden = false;
   byId('level').value = 0;
-  byId('pair').textContent = 'Auto → ' + target.toUpperCase();
-  byId('context').hidden = video;
+  byId('pair').textContent = (local ? spoken.value.toUpperCase() : 'Auto') + ' → ' + target.toUpperCase();
+  byId('context').hidden = local || video;
+  byId('local-display').hidden = !local || spoken.value === target;
   byId('feed-title').removeAttribute('title');
   byId('feed-title').textContent = video ? 'Live captions' : 'Conversation';
   byId('origin').textContent = video ? 'Tab audio' : 'Google Meet audio';
   byId('waiting').querySelector('h2').textContent = video ? 'Connecting to video' : 'Connecting to Meet';
   byId('waiting').querySelector('p').textContent = 'Starting live transcription…';
 
-  archive.begin(source, target);
   setState('connecting', 'Connecting', 'Cancel', 'close');
   const interrupt = reason => { if (!signal.aborted) finish(reason); };
   try {
-    const apiKey = await settings.getApiKey();
-    if (signal.aborted) return;
-    if (!video && (containsSecret(options.aliases, apiKey) || containsSecret(options.context, apiKey))) {
-      return reset('Remove the API key from meeting notes and aliases before starting.');
-    }
-    const { stream, audioContext, meetTab } = await captureTab({
-      source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
-      onMeetingTitle(value, room) {
-        const heading = byId('feed-title');
-        if (signal.aborted || heading.title) return;
-        const title = meetingTitle(value, apiKey, room);
-        if (!title) return;
-        heading.textContent = heading.title = title;
-        archive.setTitle(title);
-      },
-    });
-    if (signal.aborted) return;
-    await startTranscription({
-      stream, audioContext, signal, source, apiKey, keywords,
-      ...(video ? {
-        onPartial: showPartial,
-        onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
-      } : {
-        getSpeaker: observeMeetSpeakers(meetTab, signal, number => {
-          byId('origin').replaceChildren(number ? speakerBadge(number) : 'Google Meet audio');
-        }),
-        onItem: item => chat.update(item, elapsed(session.started ?? performance.now())),
-        onPause: chat.closeTurn,
-      }),
-      onError: error => interrupt(error.message),
-    });
+    if (local) await startLocal(session, interrupt);
+    else await startOpenAI(session, interrupt);
     if (signal.aborted) return;
     session.started = performance.now();
-    setState('live', '00:00', 'Stop', 'stop');
+    setState('live', '00:00', local ? 'Stop & clear' : 'Stop', 'stop');
     session.timer = setInterval(() => { status.textContent = elapsed(session.started); }, 1000);
     byId('waiting').querySelector('h2').textContent = 'Waiting for audio';
     byId('waiting').querySelector('p').textContent = video ?
       'Play the video with sound on. Protected content may be silent.' :
-      'Kiku will detect the language as people speak.';
+      local ? 'Listening for speech on this Mac.' : 'Kiku will detect the language as people speak.';
   } catch (error) {
     interrupt(error.message);
   }
@@ -450,7 +528,9 @@ function clearPanel() {
   videoTarget = undefined;
   byId('source').value = 'meet';
   reset();
-  changeSource();
+  spoken.value = 'ja';
+  byId('local-original').checked = true;
+  setProvider('openai');
   byId('info').close();
 }
 
@@ -492,7 +572,29 @@ async function initialize() {
     toast('This draft will be lost when you close the panel.');
   }
   byId('source').onchange = changeSource;
-  changeSource();
+  byId('install-command').textContent = 'npm run local:install -- ' + chrome.runtime.id;
+  byId('local-original').onchange = () => {
+    const follow = nearBottom();
+    byId('panel').classList.toggle('show-japanese', byId('local-original').checked);
+    if (follow) scrollDown();
+  };
+  provider.onchange = () => {
+    if (current) {
+      provider.value = local ? 'local' : 'openai';
+      return;
+    }
+    setProvider(provider.value);
+    saveProcessing();
+  };
+  spoken.onchange = saveProcessing;
+  try {
+    const { processing } = await chrome.storage.local.get('processing');
+    spoken.value = processing?.language === 'en' ? 'en' : 'ja';
+    setProvider(processing === undefined ? 'openai' : processing?.provider);
+  } catch {
+    setProvider('local');
+    toast('Couldn’t load the processing choice. Kiku is set to Local.');
+  }
   for (const lang of ['es', 'en']) byId(lang).onclick = () => { setTarget(lang); saveDraft(); };
   notes.oninput = () => {
     guardMeetingInput(notes);
@@ -517,7 +619,7 @@ async function initialize() {
     toast('Kiku data cleared in all windows');
   };
   byId('start').onclick = start;
-  byId('dismiss').onclick = () => current.chat.dismiss();
+  byId('dismiss').onclick = () => current?.chat?.dismiss();
   byId('stop').onclick = () => finish();
   byId('back').onclick = () => reset();
   byId('latest').onclick = scrollDown;

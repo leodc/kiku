@@ -120,6 +120,26 @@ test('a denied or cancelled permission request never forwards the local text', a
   assert.deepEqual(result.requests, []);
 });
 
+test('a missing Chrome native API after permission approval keeps typed text in the panel', async t => {
+  const panel = await openTranslator(t);
+  const result = await panel(async until => {
+    chrome.runtime.connectNative = undefined;
+    select('provider', 'local');
+    get('translate-open').click();
+    submitText('明日');
+    await until(() => !get('translate-error').hidden, 'missing native API');
+    return {
+      allowed: probe.allowed, requests: probe.requests, jobs: probe.jobs,
+      message: get('translate-error').textContent, input: get('translate-input').value,
+    };
+  });
+  assert.ok(result.allowed);
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.jobs, []);
+  assert.match(result.message, /reopen Kiku/);
+  assert.equal(result.input, '明日');
+});
+
 test('switching providers cancels typed requests in both directions without a cloud fallback', async t => {
   const panel = await openTranslator(t);
   const result = await panel(async until => {
