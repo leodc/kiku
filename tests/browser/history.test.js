@@ -165,7 +165,10 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   const reopened = await openPanel();
   assert.equal(await reopened.inputValue('#aliases'), aliases);
   await reopened.click('#history-open');
-  await (await entries(reopened, 1)).first().click();
+  const list = await entries(reopened, 1);
+  assert.equal(await list.locator('.history-pair').innerText(), 'To EN');
+  await list.first().click();
+  assert.equal(await reopened.locator('#history-turns .source-language').count(), 0);
   assert.match(await reopened.innerText('#history-turns'), /How is testing going/);
   await reopened.click('#history-turns details summary');
   assert.match(await reopened.innerText('#history-turns'), /Owarimashita/);
@@ -184,6 +187,36 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   const cleared = await reopened.evaluate(() => chrome.storage.local.get(null));
   assert.ok(!cleared.profile);
   assert.ok(!Object.keys(cleared).some(key => key.startsWith('meeting:')));
+});
+
+test('history identifies mixed and single-language meetings and shows original text once', async t => {
+  const page = await temporaryProfile(t)({ saveHistory: true, showJapanese: true, showRomaji: true });
+  await page.evaluate(async () => {
+    const { saveMeeting } = await import('./lib/history.js');
+    const base = { source: 'meet', target: 'es', startedAt: Date.now() };
+    const english = { text: 'It is ready.', sourceLanguage: 'en', translation: 'Está listo.', reading: 'It is ready.' };
+    const mixed = { text: 'Thanks, ミナさん。', sourceLanguage: 'mul', translation: 'Gracias, Mina.' };
+    await saveMeeting({ ...base, id: 'meeting', turns: [
+      { text: 'おはよう。', sourceLanguage: 'ja', translation: 'Buenos días.', reading: 'Ohayō.' },
+      english,
+      { text: 'Perfecto.', sourceLanguage: 'es', translation: 'Perfecto.' },
+    ] });
+    await saveMeeting({ ...base, id: 'english', startedAt: base.startedAt - 1000, turns: [english] });
+    await saveMeeting({ ...base, id: 'mixed', startedAt: base.startedAt - 2000, turns: [mixed] });
+  });
+  await page.click('#history-open');
+  const list = await entries(page, 3);
+  assert.deepEqual(await list.locator('.history-pair').allInnerTexts(), ['Mixed → ES', 'EN → ES', 'Mixed → ES']);
+  await list.first().click();
+  const turns = page.locator('#history-turns');
+  assert.deepEqual(await turns.locator('.source-language').allInnerTexts(), ['JA', 'EN', 'ES']);
+  assert.deepEqual(await turns.locator('.original').evaluateAll(lines => lines.map(line =>
+    [line.lang, line.dir, line.textContent])), [['ja', 'auto', 'おはよう。'], ['en', 'auto', 'It is ready.']]);
+  assert.deepEqual(await turns.locator('.reading').allInnerTexts(), ['Ohayō.']);
+  assert.deepEqual(await turns.locator('.translation').allInnerTexts(), ['Buenos días.', 'Está listo.', 'Perfecto.']);
+  await page.click('#history-back');
+  await list.last().click();
+  assert.equal(await turns.locator('.source-language').innerText(), 'MIX');
 });
 
 test('searches saved Meet text and replies, confirms deletion and clears history independently', async t => {

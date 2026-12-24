@@ -135,6 +135,24 @@ test('history preserves the reply language and never restores an imitation readi
   ]);
 });
 
+test('encrypted history keeps validated source languages and filters non-Japanese readings', async () => {
+  const data = storage();
+  const record = meeting({ target: 'es', turns: [
+    { ...turn, sourceLanguage: 'ja', translation: '¿Cómo estás?' },
+    { sourceLanguage: 'en', text: 'All good.', translation: 'Todo bien.', reading: 'All good.' },
+    { sourceLanguage: 'mul', text: 'Yes, 大丈夫です。', translation: 'Sí, estoy bien.', reading: 'Daijōbu desu.' },
+    { sourceLanguage: 'sk-synthetic-key-for-history', text: 'Thanks.', translation: 'Gracias.' },
+    turn,
+  ] });
+  assert.deepEqual(record.turns.map(item => item.sourceLanguage), ['ja', 'en', 'mul', undefined, undefined]);
+  assert.deepEqual(record.turns.map(item => item.reading), [turn.reading, '', 'Daijōbu desu.', '', turn.reading]);
+  assert.equal(Object.hasOwn(record.turns[3], 'sourceLanguage'), false);
+  assert.equal(Object.hasOwn(record.turns[4], 'sourceLanguage'), false);
+  assert.equal(await saveMeeting(record), true);
+  assert.doesNotMatch(JSON.stringify(data), /sourceLanguage|All good|Daijōbu/);
+  assert.deepEqual(await listMeetings(), [record]);
+});
+
 test('saving requires explicit opt-in and never writes a plaintext fallback', async () => {
   const data = storage();
   const record = meeting();

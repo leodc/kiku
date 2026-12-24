@@ -1,4 +1,4 @@
-import { replyReading } from './interpret.js';
+import { captionReading, replyReading, sourceLanguage } from './interpret.js';
 import { redactSecrets } from './secrets.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
@@ -19,6 +19,7 @@ function snapshot(turn) {
   const text = clean(turn.text);
   const translation = clean(turn.translation);
   if (!text || !translation) return null;
+  const source = sourceLanguage(turn.sourceLanguage);
   // Earlier versions saved Spanish meanings even in English meetings.
   const language = clean(turn.reply?.en) ? 'en' : 'es';
   const meaning = clean(turn.reply?.[language]);
@@ -27,7 +28,8 @@ function snapshot(turn) {
   const romaji = reading.includes('[redacted]') ? '' : replyReading(reading, meaning);
   return {
     time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
-    text, translation, reading: clean(turn.reading), addressed: turn.addressed === true,
+    ...(source && { sourceLanguage: source }),
+    text, translation, reading: captionReading(clean(turn.reading), text, source), addressed: turn.addressed === true,
     reply: ja && meaning ? { [language]: meaning, ja, romaji } : null,
   };
 }

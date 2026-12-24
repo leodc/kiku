@@ -10,6 +10,14 @@ function element(tag, text, className) {
   return node;
 }
 
+function direction({ turns, target }) {
+  const languages = new Set(turns.map(turn => turn.sourceLanguage).filter(Boolean));
+  const to = target.toUpperCase();
+  if (!languages.size) return 'To ' + to;
+  const from = languages.size > 1 || languages.has('mul') ? 'Mixed' : [...languages][0].toUpperCase();
+  return from + ' → ' + to;
+}
+
 export function meetingHistory({ settings, appendLine, toast }) {
   const dialog = byId('history');
   const search = byId('history-search');
@@ -48,7 +56,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
       const count = meeting.turns.length;
       const info = element('span', '', 'row');
       info.append(element('time', date.format(meeting.startedAt)),
-        element('span', 'JA → ' + meeting.target.toUpperCase(), 'history-pair'));
+        element('span', direction(meeting), 'history-pair'));
       const preview = element('span', match.translation, 'history-preview');
       preview.lang = meeting.target;
       item.append(info, preview, element('small', count + (count === 1 ? ' message' : ' messages')));
@@ -71,16 +79,19 @@ export function meetingHistory({ settings, appendLine, toast }) {
       const row = element('article');
       const meta = element('div', '', 'meta');
       meta.append(element('time', turn.time));
+      const language = turn.sourceLanguage;
+      if (language) meta.append(element('span', language === 'mul' ? 'MIX' : language.toUpperCase(), 'source-language'));
       if (turn.addressed) meta.append(element('span', 'For you?', 'tag'));
       row.append(meta);
       for (const [text, lang, style] of [
-        [settings.showJapanese && turn.text, 'ja', 'original'],
+        [settings.showJapanese && turn.text !== turn.translation && turn.text, language || '', 'original'],
         [settings.showRomaji && turn.reading, 'ja-Latn', 'reading'],
         [turn.translation, meeting.target, 'translation'],
       ]) {
         if (!text) continue;
         const line = element('p', text, style);
         line.lang = lang;
+        if (style === 'original') line.dir = 'auto';
         row.append(line);
       }
       if (turn.reply) {
