@@ -30,7 +30,8 @@ async function negotiate(peer, apiKey, keywords, signal) {
   const hints = keywords.filter(word => typeof word === 'string' && !/[<>\r\n]/.test(word))
     .map(word => word.trim())
     .filter(word => word && word.length <= 64 && !containsSecret(word, apiKey)).slice(0, 20);
-  const transcription = { model, languages: ['ja'], delay: 'low' };
+  // Leave language hints unset so speakers can switch languages mid-session.
+  const transcription = { model, delay: 'low' };
   if (hints.length) transcription.keywords = hints;
   const session = {
     type: 'transcription',
@@ -50,6 +51,13 @@ async function negotiate(peer, apiKey, keywords, signal) {
   const sdp = await answer.text();
   signal.throwIfAborted();
   await peer.setRemoteDescription({ type: 'answer', sdp });
+}
+
+// Only join distinct audio items. Deltas within an item can split a word.
+export function joinSpeech(prefix, text) {
+  const space = /[\p{Script=Latin}\p{N}\p{M},.:;)”»]$/u.test(prefix) &&
+    /^[\p{Script=Latin}\p{N}¿¡(“«]/u.test(text);
+  return prefix + (space ? ' ' : '') + text;
 }
 
 // A labelled segment supplements the transcript. Split on a speaker change
@@ -150,7 +158,10 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
     }
     if (onPartial) {
       const parts = Array.from(items.values(), part => part.final ?? redactPartial(part.text, apiKey));
-      onPartial(redactPartial(parts.join(''), apiKey));
+      // Check for secrets spanning two items before inserting word spaces.
+      const raw = parts.join('');
+      const safe = redactPartial(raw, apiKey);
+      onPartial(safe === raw ? parts.reduce(joinSpeech, '') : safe);
     }
   }
 

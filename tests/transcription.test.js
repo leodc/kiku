@@ -61,7 +61,7 @@ function setup(t) {
   };
 }
 
-test('opens a Japanese transcription session with an ephemeral WebRTC credential', async t => {
+test('opens an automatic transcription session with an ephemeral WebRTC credential', async t => {
   const f = setup(t);
   const stop = await f.start({ keywords: ['玲央', ' <token>', 'too\nlong', ' DEV-23 ', ''] });
   const [[auth, request], [call, offer]] = f.http.mock.calls.map(c => c.arguments);
@@ -72,7 +72,7 @@ test('opens a Japanese transcription session with an ephemeral WebRTC credential
     type: 'transcription',
     audio: {
       input: {
-        transcription: { model: 'gpt-live-transcribe', languages: ['ja'], delay: 'low', keywords: ['玲央', 'DEV-23'] },
+        transcription: { model: 'gpt-live-transcribe', delay: 'low', keywords: ['玲央', 'DEV-23'] },
         turn_detection: null,
       },
     },
@@ -101,6 +101,7 @@ for (const [source, pause, limit] of [['meet', 0.35, 4], ['video', 0.3, 3]]) {
     const request = JSON.parse(f.http.mock.calls[0].arguments[1].body);
     const transcription = request.session.audio.input.transcription;
     assert.equal(transcription.delay, 'low');
+    assert.ok(!('languages' in transcription) && !('language' in transcription));
     assert.deepEqual(transcription.keywords, source === 'video' ? undefined : ['Private']);
     f.tick(1);
     f.tick(2, 0.07);
@@ -192,6 +193,26 @@ test('meeting snapshots start before commit and a corrected final replaces all d
   stop();
   f.emit(delta, 'b', { delta: '次' });
   assert.equal(items.length, 3);
+  assert.deepEqual(f.errors, []);
+});
+
+test('one session keeps Japanese, corrected English and Japanese in order without splitting English tokens', async t => {
+  const f = setup(t);
+  const items = [];
+  await f.start({ onItem: ({ text, final }) => items.push([text, final]) });
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: '始めましょう。' });
+  f.emit(committed, 'b');
+  f.emit(delta, 'b', { delta: 'The dead' });
+  f.emit(delta, 'b', { delta: 'line is Friday' });
+  f.emit(committed, 'c');
+  f.emit(completed, 'c', { transcript: 'わかりました。' });
+  f.emit(completed, 'b', { transcript: 'The deadline is Monday.' });
+  assert.deepEqual(items, [
+    ['始めましょう。', true], ['The dead', false], ['The deadline is Friday', false],
+    ['The deadline is Monday.', true], ['わかりました。', true],
+  ]);
+  assert.equal(f.http.mock.callCount(), 2);
   assert.deepEqual(f.errors, []);
 });
 
@@ -292,6 +313,24 @@ test('filters credentials from transcription hints and ordered partial and final
   assert.equal(items.at(-1).text, '鍵[redacted]と[redacted]');
   assert.deepEqual(f.final, [items.at(-1).text]);
   assert.deepEqual(f.errors, []);
+});
+
+test('video previews add word spaces across audio items without breaking a word or exposing a split key', async t => {
+  const f = setup(t);
+  await f.start({ source: 'video' });
+  f.emit(committed, 'one');
+  f.emit(delta, 'one', { delta: 'Good morn' });
+  f.emit(delta, 'one', { delta: 'ing,' });
+  f.emit(committed, 'two');
+  f.emit(delta, 'two', { delta: 'everyone' });
+  assert.equal(f.partial.at(-1), 'Good morning, everyone');
+  f.emit(completed, 'one', { transcript: 'Good morning,' });
+  f.emit(completed, 'two', { transcript: 'everyone!' });
+  f.emit(committed, 'three');
+  f.emit(delta, 'three', { delta: 's' });
+  f.emit(committed, 'four');
+  f.emit(delta, 'four', { delta: 'k-proj-synthetic_sample' });
+  assert.equal(f.partial.at(-1), '[redacted]');
 });
 
 test('redacts each video preview before joining adjacent items', async t => {

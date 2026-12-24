@@ -1,12 +1,9 @@
 import { interpret, interpretPreview } from './interpret.js';
+import { joinSpeech } from './transcription.js';
 
-const endsSentence = /(?:[。！？!?]|(?<!\.)\.)[」』）”"']*$/u;
+const endsSentence = /(?:[。！？!?]|(?<!\.)\.)[」』）”"')’»]*$/u;
+const abbreviation = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|Dra|e\.g|i\.e)\.$/iu;
 const previewInterval = 900;
-
-function joinSpeech(prefix, text) {
-  const space = /[a-z0-9]$/i.test(prefix) && /^[a-z0-9]/i.test(text);
-  return prefix + (space ? ' ' : '') + text;
-}
 
 // Keep the transcript in speech order while translations run concurrently.
 // A late completion must never replace a newer question or a manual selection.
@@ -151,7 +148,8 @@ export function conversation({
       draft.prefix = turn.text;
       // Short pauses and continuous-audio commits are transport boundaries.
       // Close on a sentence, sustained silence, a new speaker, or a long run-on.
-      if (endsSentence.test(turn.text) || turn.text.length >= 200) return closeTurn();
+      const complete = endsSentence.test(turn.text) && !abbreviation.test(turn.text);
+      if (complete || turn.text.length >= 200) return closeTurn();
     }
     onChange(turn);
     refresh(draft);

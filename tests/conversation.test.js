@@ -185,6 +185,32 @@ for (const [target, early, mid, corrected] of [
   });
 }
 
+test('language switches preserve the same thought, its correction and the next turn’s history', async () => {
+  const { chat, calls, previews } = setup('es');
+  const first = chat.update({ text: 'ミナさん、', final: true }, '00:01');
+  assert.equal(chat.update({ text: 'the deadline is Friday', final: false }), first);
+  assert.equal(chat.update({ text: 'the deadline is Monday,', final: true }), first);
+  assert.equal(chat.update({ text: 'right?', final: true }), first);
+  assert.ok(previews[0].input.signal.aborted);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.text, 'ミナさん、the deadline is Monday, right?');
+  const next = chat.update({ text: 'はい、月曜日です。', final: true });
+  assert.notEqual(next, first);
+  assert.deepEqual(calls[1].input.history, [first.text]);
+  calls[1].resolve({ ...other, translation: 'Sí, el lunes.' });
+  calls[0].resolve({ ...addressed, translation: 'Mina, la fecha límite es el lunes, ¿verdad?' });
+  await Promise.resolve();
+  assert.equal(first.translation, 'Mina, la fecha límite es el lunes, ¿verdad?');
+  assert.equal(next.translation, 'Sí, el lunes.');
+});
+
+test('a title, accented words and clause punctuation survive short audio cuts', () => {
+  const { chat, calls } = setup();
+  for (const text of ['Dr.', 'García,', '¿terminó', 'el', 'último', 'reporte?']) chat.update({ text, final: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.text, 'Dr. García, ¿terminó el último reporte?');
+});
+
 test('late speaker labels move only the new speech to a separate card, and pauses close unfinished phrases', async () => {
   const { chat, calls, previews } = setup();
   const first = chat.update({ id: 'a', text: 'ミナさん、', speaker: 'a', final: true });
