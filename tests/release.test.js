@@ -42,7 +42,8 @@ test('matches Chrome numeric version rules', () => {
 
 test('the extension keeps its reviewed access to Chrome and OpenAI', () => {
   const manifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url)));
-  assert.deepEqual(manifest.permissions.toSorted(), ['activeTab', 'sidePanel', 'storage', 'tabCapture']);
+  // The macOS updater checks the exact order in the reviewed manifest.
+  assert.deepEqual(manifest.permissions, ['sidePanel', 'activeTab', 'tabCapture', 'storage', 'scripting']);
   assert.deepEqual(manifest.host_permissions, ['https://api.openai.com/*']);
   assert.equal(manifest.incognito, 'not_allowed');
   assert.deepEqual(manifest.background, { service_worker: 'background.js', type: 'module' });

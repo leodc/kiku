@@ -123,11 +123,15 @@ extract() {
 # surface, including entry points and the absence of optional permissions.
 # Normalize both documents with plutil so JSON indentation and key order can vary.
 check_manifest() {
-  local manifest=$1 csp module=''
+  local manifest=$1 csp module='' scripting=''
   csp="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'"
   if [[ "$tag" != v0.6.0 && "$tag" != v0.7.0 ]]; then
     module=', "type": "module"'
     csp+="; frame-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+  fi
+  # Stable tags are validated above. Only v0.0.x through v0.8.x predate Meet scripting.
+  if [[ "$tag" != v0.[0-8].* ]]; then
+    scripting=', "scripting"'
   fi
   plutil -convert xml1 -o "$work/reviewed.plist" - <<EOF
 {
@@ -137,7 +141,7 @@ check_manifest() {
   "version": "${tag#v}",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
-  "permissions": ["sidePanel", "activeTab", "tabCapture", "storage"],
+  "permissions": ["sidePanel", "activeTab", "tabCapture", "storage"$scripting],
   "host_permissions": ["https://api.openai.com/*"],
   "action": { "default_title": "Open Kiku in this window" },
   "icons": {

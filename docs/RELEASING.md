@@ -83,6 +83,8 @@ Chrome identifies unpacked installations by their path. If you already load Kiku
 
 The trusted updater introduced with 0.7.1 checks the entire manifest, including Chrome permissions, host access, worker, panel and content security policy. An unexpected change stops the update. The check cannot establish that a new script using the same permissions is safe.
 
+Starting with 0.9.0, Kiku adds `scripting` to read speaker activity in the selected Google Meet tab. It uses the existing `activeTab` grant. Chrome supplies the meeting title separately. The new updater requires this permission from 0.9.0 onward and rejects it in earlier versions. Schedulers with the previous manifest check will stop at this upgrade with `Unreviewed manifest change`.
+
 Installing a new extension ZIP does not replace a scheduled updater. If you use the daily job, compare the installed `~/Library/Application Support/Kiku/update.sh` with the reviewed `scripts/mac-update.sh`. Stop the job using the installed copy’s `uninstall` command. After review, replace only the old updater file, then use the new copy’s `update --dry-run` and `install` commands. Leave the extension folder and release record in place.
 
 ### How updates work

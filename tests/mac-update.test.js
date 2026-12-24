@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('../scripts/mac-update.sh', import.meta.url));
 const read = path => readFileSync(path, 'utf8');
 const manifest = JSON.parse(read(new URL('../extension/manifest.json', import.meta.url)));
+const previousPermissions = ['sidePanel', 'activeTab', 'tabCapture', 'storage'];
 const previousPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'";
 const reviewedPolicy = previousPolicy + "; frame-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
@@ -33,7 +34,9 @@ function fixture(t) {
   function release(version, tag = 'v' + version, changes = {}) {
     const policy = ['0.6.0', '0.7.0'].includes(version) ? previousPolicy : reviewedPolicy;
     writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({
-      ...manifest, version, content_security_policy: { extension_pages: policy },
+      ...manifest, version,
+      permissions: /^0\.[0-8]\./.test(version) ? previousPermissions : manifest.permissions,
+      content_security_policy: { extension_pages: policy },
       background: policy === previousPolicy ? { service_worker: 'background.js' } : manifest.background,
       ...changes,
     }));
@@ -141,6 +144,22 @@ test('allows the reviewed policy transition and refuses a return to the old poli
   git('tag', '-d', 'v0.7.2', 'v0.7.1');
   reject(/moved or removed/);
   assert.equal(installed(), '0.7.1');
+});
+
+test('requires the reviewed scripting permission starting with v0.9.0', t => {
+  const { release, ok, reject, installed } = fixture(t);
+  release('0.8.0');
+  ok('update');
+  release('0.8.1', undefined, { permissions: [...previousPermissions, 'scripting'] });
+  reject(/Unreviewed manifest/);
+  assert.equal(installed(), '0.8.0');
+
+  release('0.9.0');
+  ok('update');
+  assert.equal(installed(), '0.9.0');
+  release('0.9.1', undefined, { permissions: previousPermissions });
+  reject(/Unreviewed manifest/);
+  assert.equal(installed(), '0.9.0');
 });
 
 test('blocks changed privileges, new extension surfaces and alternate entry points', t => {
