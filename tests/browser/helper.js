@@ -3,7 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const extension = fileURLToPath(new URL('../../extension', import.meta.url));
+const defaultExtension = fileURLToPath(new URL('../../extension', import.meta.url));
 
 export async function clickToolbar(context, url) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
@@ -63,7 +63,7 @@ async function until(predicate, description, timeout = 5000) {
   }
 }
 
-export async function openAudioTab(t, url) {
+export async function openAudioTab(t, url, extension = defaultExtension) {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,

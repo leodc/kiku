@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiku Local</title>
+  <link rel="stylesheet" href="local.css">
+  <script src="panel.js" type="module"></script>
+</head>
+<body inert>
+  <header>
+    <h1><img alt="" src="assets/mark.svg" width="31" height="31">Kiku <span>Local</span></h1>
+    <span class="device">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="11" rx="2"/><path d="m5 14-3 5h20l-3-5m-10-5 2 2 4-4"/></svg>
+      On this Mac
+    </span>
+  </header>
+  <main>
+    <section id="setup">
+      <h2 id="banner">Live<br>captions</h2>
+      <div class="switch" role="group" aria-label="Audio source">
+        <button id="meet" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></svg>
+          Meeting
+        </button>
+        <button id="video" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
+          Video
+        </button>
+      </div>
+      <div class="languages">
+        <label>Spoken language<select id="input"><option value="ja">Japanese</option><option value="en">English</option></select></label>
+        <label>Captions<select id="target"><option value="es">Spanish</option><option value="en">English</option></select></label>
+      </div>
+      <p id="guide">In Google Meet, click the Kiku icon marked “Mac” on the toolbar. Ask participants before starting.</p>
+      <button id="start" class="primary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-8v6"/></svg>
+        Start listening
+      </button>
+      <p class="privacy">Kiku uses only this tab’s audio. Stop clears the captions. No audio or history is saved by Kiku.</p>
+      <button id="open-text" class="secondary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0c-.5 5-4.5 9-9 11m2-8c1 2 3 4 6 6m2 7 5-12 5 12m-8-4h6"/></svg>
+        Translate text
+      </button>
+    </section>
+
+    <section id="live" hidden aria-label="Live captions">
+      <div class="bar">
+        <strong id="status" role="status"></strong>
+        <button id="stop">Cancel</button>
+      </div>
+      <div class="bar">
+        <span id="pair"></span>
+        <label><input type="checkbox" id="original" checked> Original</label>
+      </div>
+      <div id="feed" tabindex="0" aria-label="Captions">
+        <p id="waiting">Checking the installed language models…</p>
+        <div id="turns" role="log"></div>
+        <p id="partial"></p>
+      </div>
+      <button id="latest" hidden>Latest ↓</button>
+      <div class="bar"><span id="origin"></span><meter id="level" aria-label="Tab audio level" min="0" max="1"></meter></div>
+    </section>
+
+    <form id="manual" hidden autocomplete="off">
+      <button id="back" type="button">← Live captions</button>
+      <h2>Translate text</h2>
+      <div class="languages">
+        <label>From<select id="from"><option value="ja">Japanese</option><option value="es">Spanish</option><option value="en">English</option></select></label>
+        <button type="button" id="swap" aria-label="Swap languages">⇄</button>
+        <label>To<select id="to"><option value="es">Spanish</option><option value="en">English</option><option value="ja">Japanese</option></select></label>
+      </div>
+      <textarea id="text" rows="4" maxlength="2000" spellcheck="false" autocomplete="off" aria-label="Text to translate" placeholder="Type a phrase…"></textarea>
+      <div class="bar">
+        <button type="button" id="sample">Insert sample</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+      <button id="submit" class="primary" disabled>Translate</button>
+      <p id="result" role="status"></p>
+      <p class="privacy">Uses installed Apple translation models. No audio is captured. Going back clears your text.</p>
+    </form>
+    <p role="alert" id="alert" hidden></p>
+  </main>
+</body>
+</html>
