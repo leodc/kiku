@@ -36,6 +36,7 @@ function fixture(t) {
     writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({
       ...manifest, version,
       permissions: /^0\.[0-8]\./.test(version) ? previousPermissions : manifest.permissions,
+      optional_permissions: /^0\.[0-9]\./.test(version) ? undefined : manifest.optional_permissions,
       content_security_policy: { extension_pages: policy },
       background: policy === previousPolicy ? { service_worker: 'background.js' } : manifest.background,
       ...changes,
@@ -160,6 +161,26 @@ test('requires the reviewed scripting permission starting with v0.9.0', t => {
   release('0.9.1', undefined, { permissions: previousPermissions });
   reject(/Unreviewed manifest/);
   assert.equal(installed(), '0.9.0');
+});
+
+test('allows native messaging only as an optional permission from v0.10.0', t => {
+  const { release, ok, reject, installed } = fixture(t);
+  release('0.9.0');
+  ok('update');
+  release('0.9.1', undefined, { optional_permissions: ['nativeMessaging'] });
+  reject(/Unreviewed manifest/);
+  assert.equal(installed(), '0.9.0');
+
+  release('0.10.0');
+  ok('update');
+  assert.equal(installed(), '0.10.0');
+  release('0.10.1', undefined, {
+    permissions: [...manifest.permissions, 'nativeMessaging'], optional_permissions: undefined,
+  });
+  reject(/Unreviewed manifest/);
+  release('0.10.2', undefined, { optional_permissions: ['nativeMessaging', 'tabs'] });
+  reject(/Unreviewed manifest/);
+  assert.equal(installed(), '0.10.0');
 });
 
 test('blocks changed privileges, new extension surfaces and alternate entry points', t => {

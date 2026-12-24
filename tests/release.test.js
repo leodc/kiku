@@ -40,15 +40,16 @@ test('matches Chrome numeric version rules', () => {
   }
 });
 
-test('the extension keeps its reviewed access to Chrome and OpenAI', () => {
+test('the extension keeps reviewed access and requests native messaging only as an option', () => {
   const manifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url)));
   // The macOS updater checks the exact order in the reviewed manifest.
   assert.deepEqual(manifest.permissions, ['sidePanel', 'activeTab', 'tabCapture', 'storage', 'scripting']);
+  assert.deepEqual(manifest.optional_permissions, ['nativeMessaging']);
   assert.deepEqual(manifest.host_permissions, ['https://api.openai.com/*']);
   assert.equal(manifest.incognito, 'not_allowed');
   assert.deepEqual(manifest.background, { service_worker: 'background.js', type: 'module' });
   for (const key of ['content_scripts', 'externally_connectable', 'optional_host_permissions',
-    'optional_permissions', 'web_accessible_resources', 'update_url']) {
+    'key', 'web_accessible_resources', 'update_url']) {
     assert.ok(!Object.hasOwn(manifest, key), 'Review new access before release: ' + key);
   }
   assert.equal(manifest.content_security_policy.extension_pages,
