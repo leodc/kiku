@@ -59,6 +59,61 @@ test('requests a translation and all three reply fields in one call with storage
   });
 });
 
+test('recognizes a new language on each turn without a separate detection request', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected extra request'));
+  const turns = [
+    ['en', 'Can we ship today?', '¿Podemos lanzar hoy?', ''],
+    ['ja', 'はい。', 'Sí.', 'Hai.'],
+    ['mul', 'はい、after lunch.', 'Sí, después de comer.', 'Hai.'],
+    ['fr', 'Merci beaucoup.', 'Muchas gracias.', ''],
+    ['zh', '明天見。', 'Hasta mañana.', ''],
+  ];
+  for (const [sourceLanguage, text, translation, reading] of turns) {
+    fetch.mock.mockImplementationOnce(async () => responseFor({
+      sourceLanguage, translation, reading: reading || 'Bogus pronunciation', addressed: false, reason: '', reply: null,
+    }));
+    const result = await interpret({ ...request, text, includeReading: true });
+    assert.deepEqual(result, { sourceLanguage, translation, reading, addressed: false, reason: '', reply: null });
+    const body = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+    assert.match(body.instructions, /switch languages between turns or within a sentence/);
+    assert.match(body.instructions, /already entirely in that language verbatim/);
+    assert.deepEqual(body.text.format.schema.required.slice(0, 2), ['translation', 'sourceLanguage']);
+    if (sourceLanguage === 'en') assert.ok(!body.text.format.schema.required.includes('reading'));
+  }
+  assert.equal(fetch.mock.callCount(), turns.length);
+});
+
+test('speech already in the target language stays verbatim, redacted and eligible for replies', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const [target, text, meaning] of [
+    ['en', 'Mina, did you check', 'It’s in review.'],
+    ['es', 'Mina, ¿revisaste', reply.es],
+  ]) {
+    const answer = { ja: reply.ja, romaji: reply.romaji, [target]: meaning };
+    fetch.mock.mockImplementationOnce(async () => responseFor({
+      ...turn, translation: 'Paraphrased text', sourceLanguage: target.toUpperCase(), reply: answer,
+    }));
+    const result = await interpret({ ...request, text: text + ' ' + request.apiKey + '?', target, includeReading: true });
+    assert.equal(result.translation, text + ' [redacted]?');
+    assert.equal(result.sourceLanguage, target);
+    assert.equal(result.reading, '');
+    assert.ok(result.addressed);
+    assert.deepEqual(result.reply, answer);
+    assert.ok(!fetch.mock.calls.at(-1).arguments[1].body.includes(request.apiKey));
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('unknown or invalid language codes do not spoil a video caption or add a guessed label', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const sourceLanguage of ['und', 'zz', 'en-US', 'not a language', '<tag>', 42, null]) {
+    fetch.mock.mockImplementationOnce(async () => responseFor({ sourceLanguage, translation: 'Listo.' }));
+    const result = await interpret({ ...request, source: 'video', text: 'OK.' });
+    assert.equal(result.translation, 'Listo.');
+    assert.ok(!Object.hasOwn(result, 'sourceLanguage'));
+  }
+});
+
 test('omits rōmaji for incoming speech by default while requesting it for replies', async t => {
   const { reading, ...withoutReading } = turn;
   const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor(withoutReading));
@@ -201,7 +256,8 @@ test('streams only the accumulated meeting translation in both languages without
     assert.equal(body.store, false);
     assert.equal(body.text.format.name, 'meeting_preview');
     assert.deepEqual(Object.keys(body.text.format.schema.properties), ['translation']);
-    assert.match(body.instructions, target === 'en' ? /English/ : /Spanish/);
+    assert.match(body.instructions, target === 'en' ? /into English/ : /into natural Mexican Spanish/);
+    assert.match(body.instructions, /switch languages/);
   }
   assert.equal(fetch.mock.callCount(), 2);
 });
@@ -253,7 +309,8 @@ test('Video sends only caption text and two previous segments and ignores unsoli
     assert.deepEqual(JSON.parse(body.input), { history: request.history.slice(-2), text: request.text });
     assert.ok(!raw.includes(request.context) && !raw.includes(request.names[0]));
     assert.equal(body.text.format.name, 'video_caption');
-    const fields = includeReading ? ['translation', 'reading'] : ['translation'];
+    const fields = includeReading ? ['translation', 'sourceLanguage', 'reading'] : ['translation', 'sourceLanguage'];
+    assert.match(body.instructions, /switch languages/);
     assert.deepEqual(body.text.format.schema.required, fields);
     assert.deepEqual(Object.keys(body.text.format.schema.properties), fields);
   }
