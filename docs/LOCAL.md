@@ -1,6 +1,8 @@
-# Try Kiku Local on macOS
+# Use local processing on macOS
 
-Kiku Local is a separate prototype for live captions and typed translation. Its panel says **Kiku Local** and **On this Mac**. Its toolbar icon has a green **Mac** badge. The regular Kiku extension and `Kiku-Chrome.zip` still use OpenAI. Keep the two unpacked folders separate.
+Regular **Kiku** lets you choose **Processing → Local · Mac** or **OpenAI · Cloud**. This choice applies to live audio and typed text. OpenAI is the initial default. Kiku remembers your choice and the spoken language locally for new panels in this profile. Check each window before starting. To switch, stop and return to setup. Switching cancels pending typed translations and clears the text box. Local never switches to OpenAI on failure.
+
+**Kiku Local** is a separate edition for environments where the extension must have no OpenAI client or host permission. Look for a green **Mac** badge. Both editions use the same helper. The regular ZIP contains the selector and the browser code. Install the native helper separately from the matching source checkout.
 
 ## Try the demo first
 
@@ -8,15 +10,17 @@ Use a Mac running macOS 26.4 or later with a compatible Swift toolchain and SDK,
 
 ```sh
 npm run local:build
-npm run local:demo
+npm run local:demo -- --combined
 ```
 
 The demo opens Chrome for Testing with a temporary profile and native host registration. Its test page at `https://kiku.test/` is supplied from memory. Playwright puts the browser context offline and blocks other web requests. The toolbar action opens the panel. No capture starts automatically.
 
-1. Select **Video**. Choose **Japanese** and **Spanish**.
-2. Click **Start listening**. When **Listening** appears, play a sample on the test page. If there are no samples, choose a non-confidential local speech file. The first translation may take several seconds.
+1. Select **Video**, then **Processing → Local · Mac**. Choose **Japanese** and **Spanish**. OpenAI is unavailable in this offline demo.
+2. Click **Start translating** and allow Chrome to communicate with the helper. When the timer starts, play a sample on the test page. If there are no samples, choose a non-confidential local speech file. The first translation may take several seconds.
 3. Check the original words and the translated caption. Try a second phrase. **Stop & clear** releases the tab and clears all captions. Closing the test tab ends the demo and removes the temporary profile on normal exit.
-4. For a text-only check, choose **Translate text → Insert sample → Translate** from setup. **Clear** or **← Live captions** removes both input and output.
+4. For a text-only check, choose **Translate**, select Japanese to Spanish, enter `本日はありがとうございます。` and press **Enter**. Close the translator to clear both input and output.
+
+Run `npm run local:demo` without the extra flag for **Kiku Local**. Click **Video → Start listening**, wait for **Listening** and play the clips. Try **Translate text → Insert sample → Translate** from setup.
 
 The demo recognizes two optional [Common Voice 25.0 Japanese samples (CC0)](https://huggingface.co/datasets/FluidInference/cv-corpus-25.0-ja/blob/main/README.md) in `artifacts/kiku-local/samples/`. These files are local test inputs. They are excluded from Git and the extension. The demo never downloads them.
 
@@ -29,17 +33,23 @@ The demo recognizes two optional [Common Voice 25.0 Japanese samples (CC0)](http
 
 Only proceed on a device where native messaging and unpacked extensions are allowed. Ask IT about transcription and get participant permission before using live Meeting capture.
 
-1. Run `npm run local:install`. It builds the helper and registers its absolute path in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kiku.local.json`. The registration is available to Google Chrome profiles for the current macOS user and allows only extension ID `nddkikgmddooiopnomfhodbojkfjjegh`. Conflicting registrations are left untouched.
-2. Go to `chrome://extensions`, enable Developer mode if approved and select **Load unpacked**. Choose **artifacts/kiku-local/extension**. Keep this checkout and its build output in place.
-3. On a Google Meet room or eligible HTTPS video tab, click the icon marked **Mac** and select **Meeting** or **Video**. Check the spoken language before each session. The input is fixed to Japanese or US English. Captions can be Spanish or English. English to English displays the transcript directly.
-4. Click **Start listening** only when ready. Kiku captures all audio in the selected tab, including other players and shared media. The original can appear while a phrase is in progress. **Original** controls the source line on completed captions. Click **Stop & clear** when finished.
+1. Go to `chrome://extensions`. If you already load **Kiku** from this checkout, stop listening and reload it. Reloading clears drafts and session-only keys. For a new installation, enable Developer mode if approved, select **Load unpacked** and choose **extension/**.
+2. From the repository root, run `npm run local:install`. If you use a different folder, including an extracted ZIP, select **Processing → Local · Mac → Set up the Mac helper** and run the displayed command with that extension ID. Confirm the ID belongs to your trusted Kiku installation. Keep this checkout and its build output in place.
+3. On a Google Meet room or eligible HTTPS video tab, click the Kiku icon. Select **Meeting** or **Video**, then **Local · Mac**. Choose Japanese or US English speech and Spanish or English captions. English to English displays the transcript directly.
+4. Click **Start listening** or **Start translating** only when ready. Chrome asks for its optional native messaging permission the first time you start local capture or submit local text. Kiku captures all audio in the selected tab, including other players and shared media. **Original** controls the source line. Click **Stop & clear** when finished.
 
-To update this checkout, stop listening, run `npm run local:build` and reload **Kiku Local** in Chrome. The regular Kiku updater does not manage this build. To remove the registration, run `npm run local:uninstall` from the same checkout. Remove **Kiku Local** separately in Chrome. Uninstalling the registration leaves the local build and test files in place.
+For **Kiku Local** only, choose **artifacts/kiku-local/extension** after building and registering the helper. Use the icon marked **Mac**. This edition has no provider selector.
+
+### Registration and removal
+
+The installer builds the helper and registers its absolute path in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kiku.local.json`. The registration applies to Google Chrome profiles of the current macOS user. It allows the standalone ID `nddkikgmddooiopnomfhodbojkfjjegh` and the regular Kiku ID derived from the checkout’s `extension/` path. Passing an ID with `npm run local:install -- ID` registers that regular installation instead. Additional installations retain existing registered IDs. Conflicting registrations are left untouched.
+
+After updating the checkout, stop listening, run `npm run local:build` and reload the extension in Chrome. The regular updater does not manage the helper or standalone build. Run `npm run local:uninstall` or `npm run local:uninstall -- ID` using the same checkout and ID as installation. Removing the last regular ID removes the registration for both editions. This leaves the build and test files in place. Remove the extensions separately in Chrome.
 
 ## What runs locally
 
-- [The panel](../local/extension/panel.js) checks the selected tab before model preparation. The [shared capture module](../extension/lib/capture.js) rechecks that selection before capture and validates the tab again after Chrome supplies the track. The extension requests no microphone or camera.
-- [The audio worklet](../local/extension/pcm-worklet.js) converts tab audio to 100 ms frames of 16 kHz mono PCM. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) carries framed messages over the helper’s standard input and output. No local HTTP server is required.
+- Both [regular Kiku](../extension/panel.js) and [Kiku Local](../local/extension/panel.js) check the selected tab before model preparation. The [shared capture module](../extension/lib/capture.js) rechecks that selection before capture and validates the tab again after Chrome supplies the track. The extension requests no microphone or camera.
+- [The audio worklet](../extension/lib/pcm-worklet.js) converts tab audio to 100 ms frames of 16 kHz mono PCM. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) carries framed messages over the helper’s standard input and output. No local HTTP server is required.
 - [The Swift helper](../local/native/Kiku.swift) checks installed assets, uses [SpeechTranscriber](https://developer.apple.com/videos/play/wwdc2025/277/) for partial and final text and [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) for completed phrases. It requests high-fidelity translation with installed languages only. The panel keeps at most 200 completed captions in memory. No meeting notes, aliases, history, speaker labels, automatic language switching, rōmaji or suggested replies are included.
 - The [local manifest](../local/extension/manifest.json) has no host or storage permissions and uses `connect-src 'none'`. This edition includes no OpenAI client, API key field, model downloader, analytics or cloud fallback. A missing model, loss of the helper or overload stops the affected operation. Check installed speech and translation languages and the helper registration if setup fails.
 

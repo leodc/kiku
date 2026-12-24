@@ -1,8 +1,15 @@
 # <img src="extension/assets/icon128.png" width="40" alt=""> Kiku · Live Interpreter for Meetings and Videos
 
-**Mac prototype** — [Try Kiku Local](docs/LOCAL.md) for on-device captions and text translation with installed Apple models. It runs separately from the OpenAI extension described below. The regular ZIP uses OpenAI.
+Read live captions in Spanish or English in Chrome’s side panel. Choose **Meeting** for Google Meet or **Video** for a web video. Before you start, choose **Processing** for both captions and typed translations.
 
-Read live captions in Spanish or English in Chrome’s side panel. Choose **Meeting** for Google Meet or **Video** for a web video. Kiku detects the spoken language as it changes, so a call can move from Japanese to English and back without restarting.
+| Processing | Where audio and text go | What you need |
+| --- | --- | --- |
+| **OpenAI · Cloud** (initial default) | OpenAI. Includes automatic language detection and the Meeting tools below. | A personal [API key](https://platform.openai.com/api-keys). [API charges apply](https://developers.openai.com/api/docs/pricing). |
+| **Local · Mac** | The [Mac helper](docs/LOCAL.md) and installed Apple models. Choose Japanese or English speech. Stop clears captions. No suggestions, rōmaji, speaker labels or saved meetings. | macOS 26.4 or later, the separately installed helper and Chrome permission to use it. No API key required. |
+
+Kiku remembers the choice for new panels in this Chrome profile. Check the provider in each window. Stop and return to setup to switch. Switching clears the text translator. Local failures stop the operation without switching to OpenAI.
+
+With **OpenAI · Cloud**, Kiku detects language changes during the call and offers these features.
 
 | Mode | What you see | What Kiku uses |
 | --- | --- | --- |
@@ -13,16 +20,18 @@ Read live captions in Spanish or English in Chrome’s side panel. Choose **Meet
 
 ## Local installation
 
-Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI API key](https://platform.openai.com/api-keys) and [API charges apply](https://developers.openai.com/api/docs/pricing). A browser session can expose a key to someone with control of your profile. Use a dedicated, limited key. See the [security review](docs/SECURITY-REVIEW.md) before using a work profile.
+Use desktop Chrome 116 or later in a regular window. For OpenAI, use a dedicated, limited key. Someone with control of your profile may be able to access it.
 
-**At work**, first confirm that IT permits unpacked extensions and sending audio and meeting data to OpenAI. Review [what Kiku sends and saves](SECURITY.md) with participants.
+**At work**, confirm that IT permits unpacked extensions and your chosen processing method. Review [what Kiku sends and saves](SECURITY.md) with participants. If policy prohibits OpenAI access, review the [separate local-only edition](docs/LOCAL.md) with IT.
 
 1. On [GitHub](https://github.com/leodc/kiku), click **Code → Download ZIP**. Extract the archive to a permanent folder. The [`extension/` folder](extension) is ready to load without a build step.
 2. If you prefer a packaged version, look for `Kiku-Chrome.zip` and `Kiku-Chrome.zip.sha256` under **Assets** on [GitHub Releases](https://github.com/leodc/kiku/releases). [Verify the download](docs/RELEASING.md#check-a-download) and extract it. The packaged ZIP has `manifest.json` at its root.
 3. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. See [Chrome’s installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
-4. Pin Kiku to the toolbar. Open [Settings](#settings) and enter your API key. You can also save a default name for meetings.
+4. Pin Kiku to the toolbar. For **Local · Mac**, [install the helper](docs/LOCAL.md#optional-installation-in-regular-chrome). For **OpenAI · Cloud**, open [Settings](#settings) and enter your API key.
 
 ## Your first meeting
+
+These steps cover **OpenAI · Cloud**. For local meetings and videos, [choose a spoken language and start the Mac helper](docs/LOCAL.md#optional-installation-in-regular-chrome).
 
 1. Wait for Meet to open a room URL such as `meet.google.com/abc-defg-hij`. On that tab, click the Kiku toolbar icon even if the panel is already open. This [grants access to the selected tab](https://developer.chrome.com/docs/extensions/reference/api/tabCapture).
 2. Select **Meeting** and choose **Spanish** or **English**. Review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
@@ -100,7 +109,11 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 
 ## Translate your own text
 
-Click **Translate** at the bottom of the panel. You can type during setup or while listening in Meeting or Video. The conversation stays visible and scrollable. If you need a key, click **Add key** and save it in **Settings**.
+Click **Translate** at the bottom of the panel. You can type during setup or while listening in Meeting or Video. Check the provider beside the language controls before pressing **Enter**.
+
+With **Local · Mac**, choose a source and target from Japanese, Spanish and English. Japanese output uses Japanese script. Text goes to the same helper as live captions.
+
+With **OpenAI · Cloud**, click **Add key** if needed and save it in **Settings**.
 
 1. Type a phrase in Spanish or English. **Rōmaji** is the default. Kiku translates the phrase into Japanese and shows only the pronunciation. To translate Japanese text, select **Spanish** or **English** instead.
 2. Press **Enter** or click the arrow to translate. Use **Shift+Enter** for a new line. You can enter up to 2,000 characters.
@@ -132,7 +145,9 @@ Kiku looks for your aliases, responsibilities, and clues in up to four previous 
 
 ## Privacy and cost
 
-Kiku captures audio from the authorized tab only. It never activates your microphone or camera. Both modes send audio and transcripts to OpenAI. Only Meeting includes your aliases and notes. After you start listening in Meet, Kiku uses the `scripting` permission with temporary access to the selected tab to read speaking indicators. The speaker map stays in the tab. Kiku keeps titles and speaker labels local. Kiku stores your profile in this browser. Stopping a session or closing the panel leaves the key available. To remove the key, saved meetings, settings and drafts across all Kiku windows in this profile, select **? → Clear my data**. This also stops live sessions in those windows.
+Kiku captures audio from the authorized tab only. It never activates your microphone or camera. With **OpenAI · Cloud**, Meeting and Video send audio and transcripts to OpenAI. Only Meeting includes aliases and notes and reads Meet speaking indicators. Titles and speaker labels stay local.
+
+With **Local · Mac**, Kiku sends no audio or text to OpenAI. The combined extension retains OpenAI host permission. Switching providers keeps your existing settings, drafts, saved meetings and key in the profile. **? → Clear my data** stops sessions and removes this data and your processing preference across all Kiku windows in the profile.
 
 Read [Security and privacy](SECURITY.md) and check [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) before using live features.
 

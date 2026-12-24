@@ -1,12 +1,20 @@
 # Test Kiku and troubleshoot translation
 
-For the macOS prototype, use the [Kiku Local demo](LOCAL.md#try-the-demo-first). The automated browser checks simulate the Mac helper. The manual demo uses real installed Apple models.
+Use the [offline demo](LOCAL.md#try-the-demo-first) to try local translation with installed Apple models. The automated browser checks simulate the Mac helper, permission prompts and OpenAI.
 
 | Option | What you can check | API access and cost |
 | --- | --- | --- |
-| **Translate** in the extension | Translation of typed text with no meeting or tab capture required | Requires a personal key and incurs API charges |
-| **Video** | Automatic speech recognition and translation from an authorized web video | Requires a personal key and incurs API charges |
+| **OpenAI · Cloud → Translate** | Translation of typed text without capture | Requires a personal key and incurs API charges |
+| **OpenAI · Cloud → Video** | Speech recognition and translation from an authorized web video | Requires a personal key and incurs API charges |
+| **Local · Mac** | Captions and typed text in the combined panel | Requires the registered Mac helper and installed language models. No key or API charges |
 | `npm test` and `npm run test:browser` | Application logic, tab capture, WebRTC and the panel in Chromium with controlled inputs | No key or live API calls |
+
+## Check both providers offline
+
+1. Run `npm run local:build` and `npm run local:demo -- --combined` on a supported Mac. Check the initial OpenAI label. Leave the key empty.
+2. Choose **Video → Processing → Local · Mac**. Check the provider in **Translate**, submit non-confidential Japanese text and deny the permission. Expect an error without capture or a change of provider.
+3. Retry and allow the helper. Check the Spanish result. Play the demo clips after clicking **Start translating** and waiting for the timer. Confirm the Local label stays visible and **Stop & clear** removes the captions.
+4. Enter another test phrase and switch to OpenAI before submitting. Reopen **Translate**. Expect an empty box, the OpenAI notice and a prompt to add a key. Close the demo. The following live API checks use **OpenAI · Cloud**.
 
 ## Check your settings offline
 

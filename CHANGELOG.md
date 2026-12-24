@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Choose **OpenAI · Cloud** or **Local · Mac** for Meeting, Video and typed translation. New panels remember your choice. Existing panels keep their current provider.
+- [Set up the Mac helper](docs/LOCAL.md) for on-device captions and text translation using installed Apple models. Local clears captions on stop and never falls back to OpenAI.
+- Chrome asks for the optional native messaging permission on first local use. Users of the scheduled macOS updater need to [review and upgrade their updater](docs/RELEASING.md#upgrade-an-existing-scheduler).
+
 ## 0.9.0
 
 - Meeting assigns a number and color to each detected speaker. The audio meter shows current activity and translated cards keep their speaker when results arrive late. Availability depends on visible Meet indicators.

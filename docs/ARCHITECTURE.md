@@ -1,12 +1,18 @@
 # Kiku architecture
 
-For the separate macOS prototype, see [Kiku Local and its native messaging host](LOCAL.md#what-runs-locally). This guide describes the regular extension.
+Kiku is a Manifest V3 extension for desktop Chrome. Clicking the toolbar icon tells the [service worker](../extension/background.js) to open the [side panel](../extension/panel.js). Opening the panel, starting Chrome or applying an update never starts audio capture.
 
-Kiku is a Manifest V3 extension for desktop Chrome. Clicking the toolbar icon tells the [service worker](../extension/background.js) to open the [side panel](../extension/panel.js). The panel manages the session from mode selection to shutdown and communicates directly with OpenAI. Kiku requires no backend of its own. Opening the panel, starting Chrome or applying an update never starts audio capture.
+## Processing choice
+
+The panel selects the provider for both captions and typed translation. The `processing` entry in `chrome.storage.local` holds the provider and local spoken language for new panels. With no entry, Kiku starts in OpenAI mode. An unreadable entry defaults to Local. Each panel keeps its selection until the user changes it in setup or clears all data. Switching resets the typed translator and aborts its outstanding request. The selector is locked from Start until the panel returns to setup.
+
+For **Local · Mac**, a click on Start or a typed submission requests the [optional native messaging permission](https://developer.chrome.com/docs/extensions/reference/api/permissions). The [shared local engine](../extension/lib/local-engine.js) opens a port to the [Mac helper](LOCAL.md#what-runs-locally). The panel checks the active tab before preparing the models and passes that identity into capture. It attaches the audio worklet only after the helper is ready. Typed requests use their own short-lived ports. Local bypasses WebRTC, OpenAI clients, the Meet observer, conversation context and archive writes. Stop or a live error closes the port and clears the captions. There is no automatic provider switch.
+
+Regular Kiku retains OpenAI access and initializes shared profile settings in both modes. The separate Kiku Local build omits cloud code and storage and uses the same local engine and capture module.
 
 In Video setup, the panel checks the active tab in its own window when the mode, tab or page changes and after a toolbar click. Chrome can [omit the tab URL](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions) until the user grants [temporary access](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). The panel then asks for a toolbar click. **Video tab ready** means the address passed validation. The panel checks the active tab again at Start, and protected content can still block audio.
 
-## From tab audio to a translation
+## From tab audio to an OpenAI translation
 
 1. [Capture](../extension/lib/capture.js) starts when the user selects **Start listening** in Meeting or **Start translating** in Video. `captureTab` checks that the active tab matches the selected mode. Meeting requires Google Meet. Video accepts HTTPS pages on the standard port without embedded credentials, excluding Meet and Chrome Web Store hosts. [Chrome provides the audio track](https://developer.chrome.com/docs/extensions/reference/api/tabCapture). Web Audio restores local playback and drives the level meter.
 2. [Transcription](../extension/lib/transcription.js) requests a temporary [Realtime credential](https://developers.openai.com/api/docs/guides/realtime-transcription) and streams audio to `gpt-live-transcribe` over WebRTC. Kiku omits the optional language hints to allow speakers to change languages during one session. The data channel returns partial and final transcripts. Kiku requests the [low transcription delay](https://developers.openai.com/api/docs/guides/realtime-transcription#tune-latency-and-accuracy). A local detector checks audio every 50 ms and commits a buffer after about 350 ms of quiet or 4 seconds of speech in Meeting, and 300 ms or 3 seconds in Video. Kiku matches deltas and completions by item ID, deduplicates event IDs and releases final transcripts in commit order.
@@ -33,9 +39,9 @@ Live previews can increase API usage. Actual delay includes transcription, netwo
 
 The [inline translator](../extension/lib/translator.js) shares one footer between setup, Meeting and Video. The panel reserves space below the conversation for the input and a scrollable result. It follows the latest caption through footer size changes while preserving the position of a reader who scrolled up.
 
-The [translation request](../extension/lib/translate.js) accepts up to 2,000 characters without starting capture. Its default direction takes Spanish or English input and requests a Japanese phrase and its Hepburn reading. Only the reading enters the panel and the copy button. Spanish and English targets return the translated text. Each request excludes meeting notes, aliases and conversation history. Editing the input or changing the target cancels the pending request. Closing the translator also clears the input and restores the default target.
+Both routes accept up to 2,000 characters without starting capture. Local uses explicit source and target languages and returns Japanese script for a Japanese target. The [OpenAI translation request](../extension/lib/translate.js) defaults to Spanish or English input and requests a Japanese phrase and its Hepburn reading. Only the reading enters the panel and the copy button. Spanish and English targets return the translated text. Each request excludes meeting notes, aliases and conversation history. Editing the input or changing the target cancels the pending request. Closing the translator also clears the input and restores the default target.
 
-The interpreter and the text translator use the same [Responses API client](../extension/lib/responses.js) for authentication, a 20-second timeout and error handling. Both set `store: false`.
+In OpenAI mode the interpreter and the text translator use the same [Responses API client](../extension/lib/responses.js) for authentication, a 20-second timeout and error handling. Both set `store: false`.
 
 ## Settings and session lifetime
 
@@ -50,7 +56,7 @@ The two display settings are independent.
 
 Switching tabs leaves capture on the original tab. Closing, replacing or reloading the tab ends capture. Meeting tracks the Meet room path. Video normally stops when the page URL changes. On YouTube watch pages, it tracks the origin and video ID so that changing playback position can keep capture active. An ad or another video playing at the same URL can remain audible until the user stops capture.
 
-**Stop** cancels pending requests, closes the WebRTC connection and releases the audio track and audio context. The live conversation stays visible until the user selects **Back to setup** or closes the panel. See the [privacy guide](privacy.html) and [security notes](../SECURITY.md) for the data flow and retention controls.
+In OpenAI mode, **Stop** cancels pending requests, closes the WebRTC connection and releases the audio track and audio context. The live conversation stays visible until the user selects **Back to setup** or closes the panel. See the [privacy guide](privacy.html) and [security notes](../SECURITY.md) for the data flow and retention controls.
 
 ## Optional local meeting history
 
