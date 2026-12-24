@@ -16,13 +16,14 @@ Load Kiku in a temporary Chrome profile so your own aliases and history stay int
 
 ## Check key storage offline
 
-Use a temporary Chrome profile and a dummy value. Keep audio capture and translation off.
+Use a temporary Chrome profile and a dummy value such as `offline-test-token`. Keep audio capture and translation off.
 
 1. In **Settings**, verify that **Remember key on this device** is off. Enter the dummy value, save, then use **? → Update from folder → Reload Kiku**. Reopen Kiku and check that it asks for a key.
 2. Enter the dummy value and save again. Switch to **Video**, reopen **Settings**, leave the key field blank, check **Remember key on this device** and save.
 3. Reload Kiku, then restart Chrome. After each step, reopen the same installation. Check that the key remains configured and its value stays hidden.
 4. Uncheck the option and save. Verify that the key stays configured for this session. Reload Kiku and check that the key is gone.
 5. Save a dummy key with the option enabled. Select **Remove key → Save changes** and verify that the key stays absent after a reload. Repeat with **? → Clear my data**.
+6. Open two Kiku windows in the same temporary profile. Make a draft in each and leave Settings open in the second. Use **Clear my data** in the first window. Check that the second window closes its dialog and that neither draft reappears on reload.
 
 ## Test meeting history without a call
 

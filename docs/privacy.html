@@ -48,7 +48,7 @@
 
     <h2>When you start listening</h2>
     <p>Get permission from participants to process their voices and words with OpenAI. Ask before keeping a transcript, too. For work meetings, follow your organization’s rules. Use only videos you have permission to process.</p>
-    <p>Kiku checks the selected tab’s address in your browser. Meeting requires Google Meet. Video accepts eligible HTTPS tabs outside Meet. It watches that tab for navigation so it can stop capture. The address stays in memory during the session. Kiku does not send it to OpenAI or keep a browsing log.</p>
+    <p>Kiku checks the selected tab’s address in your browser. Meeting requires a Google Meet room link. Kiku rechecks the active tab and address before it sends audio. Video accepts eligible HTTPS tabs outside Meet. It watches that tab for navigation so it can stop capture. The address stays in memory during the session. Kiku does not send it to OpenAI or keep a browsing log.</p>
     <p>After you click <strong>Start listening</strong> in Meeting or <strong>Start translating</strong> in Video, Kiku streams the tab’s audio to OpenAI for transcription. This can include voices, shared media, ads and autoplay. Kiku does not access your microphone or camera, or save an audio file. Switching tabs or pausing a video can leave capture running. Click <strong>Stop</strong> or close the panel to end it.</p>
 
     <h2>What OpenAI receives</h2>
@@ -64,9 +64,9 @@
     <p>Kiku runs in regular Chrome windows only. Text fields request that the browser disable spelling checks and form autocomplete.</p>
     <ul>
       <li><strong>Settings.</strong> Your default name, aliases, display preferences and history choice persist locally across browser restarts. Kiku does not sync them between profiles or devices.</li>
-      <li><strong>API key.</strong> Kiku panels in this profile share your key. By default, Kiku keeps it in memory until Chrome restarts or Kiku reloads. Closing the panel or stopping a meeting leaves it available.</li>
+      <li><strong>API key.</strong> Kiku panels in this profile share your key. By default, Kiku stores an encrypted copy in session memory until Chrome restarts or Kiku reloads. The key is available in memory while in use. Closing the panel or stopping a meeting leaves it available.</li>
       <li><strong>Remember key on this device.</strong> If you enable this setting and save, Kiku encrypts your API key with AES-GCM and restores it after restarts and updates of the same installation. The encryption key stays in this profile. Kiku never syncs the API key to other devices. Only enable this in a trusted personal profile. Anyone controlling the unlocked profile or the extension could use or recover your key.</li>
-      <li><strong>Meeting drafts.</strong> Notes and alias changes stay in memory for each window, even after you close the panel or stop a meeting. Restarting Chrome or reloading Kiku clears drafts.</li>
+      <li><strong>Meeting drafts.</strong> Each window keeps its own encrypted draft in Chrome session memory. Closing the panel keeps the draft. Closing the window, restarting Chrome or reloading Kiku clears it.</li>
       <li><strong>Panel contents.</strong> Meeting and Video clear their live translations when you close the panel or choose <strong>Back to setup</strong>. Closing the translator clears its input and result. Text you copy can remain on your device’s clipboard.</li>
     </ul>
 
@@ -80,7 +80,7 @@
       <li>Open <strong>History</strong> to review or delete an individual meeting or choose <strong>Clear history</strong>. Turn off <strong>Save meeting history</strong> to stop future saves.</li>
       <li>Uncheck <strong>Remember key on this device</strong> and save to delete the encrypted copy and keep the key in memory for this session.</li>
       <li>To remove your API key from Kiku, including any saved copy, stop listening and select <strong>Settings → Remove key → Save changes</strong>. If the key may have been exposed, revoke it in your <a href="https://platform.openai.com/api-keys">OpenAI account</a>.</li>
-      <li>From setup, choose <strong>? → Clear my data</strong> to delete your saved meetings, preferences and API key from this profile. This also clears drafts in the current window. Restart Chrome to clear session drafts from other windows.</li>
+      <li>From setup, choose <strong>? → Clear my data</strong> to delete your saved meetings, preferences and API key from this profile. This also stops active sessions and clears drafts in all windows in the same profile.</li>
     </ul>
 
     <h2>Questions and workplace use</h2>

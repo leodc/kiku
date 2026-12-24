@@ -79,6 +79,12 @@ The installer copies the tagged extension into `~/Library/Application Support/Ki
 
 Chrome identifies unpacked installations by their path. If you already load Kiku from a different folder, switching creates a separate installation. Save any notes you need and disable the previous copy to avoid duplicates. Its local settings, history and any remembered API key stay with that copy. To remove the key, choose **Settings → Remove key → Save changes** before disabling it. Keep using the original folder and manual updates if you need continuity with existing history.
 
+### Upgrade an existing scheduler
+
+The trusted updater introduced with 0.7.1 checks the entire manifest, including Chrome permissions, host access, worker, panel and content security policy. An unexpected change stops the update. The check cannot establish that a new script using the same permissions is safe.
+
+Installing a new extension ZIP does not replace a scheduled updater. If you use the daily job, compare the installed `~/Library/Application Support/Kiku/update.sh` with the reviewed `scripts/mac-update.sh`. Stop the job using the installed copy’s `uninstall` command. After review, replace only the old updater file, then use the new copy’s `update --dry-run` and `install` commands. Leave the extension folder and release record in place.
+
 ### How updates work
 
 The local LaunchAgent `~/Library/LaunchAgents/com.leodc.kiku.update.plist` runs the trusted local copy at `~/Library/Application Support/Kiku/update.sh` daily at 10:00 local time. The job checks out only the extension files from the highest stable version tag on the repository. It checks the tag and manifest, rejects changed release tags, non-fast-forward updates and local edits, and stages the replacement before switching folders. A push to `main` alone does not release a new version.

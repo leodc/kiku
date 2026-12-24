@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- Encrypt session credentials and meeting drafts, limit storage access to trusted extension contexts and filter accidental keys from text and model output.
+- Stop stale settings, drafts and meeting writes from restoring deleted data. **Clear my data** applies to all Kiku windows in the current profile.
+- Recheck the room or video tab before sending audio. Tighten the content security policy without adding browser permissions.
+- Check the complete manifest in the optional macOS updater and reject unsafe package destinations. Existing scheduled jobs need a [separate updater upgrade](docs/RELEASING.md#upgrade-an-existing-scheduler).
+
 ## 0.7.0
 
 - See the first translation as Japanese speech arrives in Meeting. Kiku revises the same card through short pauses and corrections, then saves only the finished turn when history is enabled.

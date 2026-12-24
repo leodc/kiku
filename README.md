@@ -11,7 +11,7 @@ Follow spoken Japanese in Spanish or English in Chrome’s side panel. Choose **
 
 ## Local installation
 
-Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI API key](https://platform.openai.com/api-keys) and [API charges apply](https://developers.openai.com/api/docs/pricing). A browser session can expose a key to someone with control of your profile. Use a dedicated, limited key.
+Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI API key](https://platform.openai.com/api-keys) and [API charges apply](https://developers.openai.com/api/docs/pricing). A browser session can expose a key to someone with control of your profile. Use a dedicated, limited key. See the [security review](docs/SECURITY-REVIEW.md) before using a work profile.
 
 **At work**, first confirm that IT permits unpacked extensions and sending audio and meeting data to OpenAI. Review [what Kiku sends and saves](SECURITY.md) with participants.
 
@@ -22,7 +22,7 @@ Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI 
 
 ## Your first meeting
 
-1. On the Google Meet tab, click the Kiku toolbar icon even if the panel is already open. This [grants access to the selected tab](https://developer.chrome.com/docs/extensions/reference/api/tabCapture).
+1. Wait for Meet to open a room URL such as `meet.google.com/abc-defg-hij`. On that tab, click the Kiku toolbar icon even if the panel is already open. This [grants access to the selected tab](https://developer.chrome.com/docs/extensions/reference/api/tabCapture).
 2. Select **Meeting** and choose **Spanish** or **English**. Review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
 3. Look for a cursor beside the first translated words. Kiku updates the same card as the speaker continues or corrects a detail. A sentence ending, sustained pause or change of speaker can start a new card. Only completed turns enter saved history.
 4. When someone asks you a question, look for **For you?** and a suggested reply based on your notes. You decide what to say.
@@ -56,7 +56,7 @@ Click the gear in the top right, make your changes, and click **Save changes**. 
 | Setting | How it works |
 | --- | --- |
 | **Default name and aliases** | Separate names with commas. In **Meeting**, override your saved names for a call or click **Use my profile** to restore them. Name changes apply to your next meeting. |
-| **OpenAI API key** | Enter a [key](https://platform.openai.com/api-keys) with access to Responses and, for audio, Realtime. By default, it stays in memory until Chrome restarts or Kiku reloads. |
+| **OpenAI API key** | Enter a [key](https://platform.openai.com/api-keys) with access to Responses and, for audio, Realtime. By default Kiku keeps an encrypted copy in Chrome session memory until Chrome restarts or Kiku reloads. |
 | **Remember key on this device** | Optional in either mode. Kiku encrypts the key in this Chrome profile and reuses it after updates and restarts. It never syncs the key to other profiles or devices. |
 | **Conversation** | Both modes show only the Spanish or English translation by default. Enable **Japanese** to show the original text or **Rōmaji** to request readings for new messages. You can enable both. |
 | **Suggested replies** | In **Meeting**, **Rōmaji + Japanese** shows pronunciation and Japanese script, including kanji, hiragana, and katakana. **Rōmaji only** hides the script. Both show the meaning in your selected language. |
@@ -116,7 +116,7 @@ Kiku looks for your aliases, responsibilities, and clues in up to four previous 
 
 ## Privacy and cost
 
-Kiku captures audio from the authorized tab only. It never activates your microphone or camera. Both modes send audio and transcripts to OpenAI. Only Meeting includes your aliases and notes. Kiku stores your profile in this browser. Stopping a session or closing the panel leaves the key available. To remove the key and other saved data from Kiku, select **? → Clear my data**.
+Kiku captures audio from the authorized tab only. It never activates your microphone or camera. Both modes send audio and transcripts to OpenAI. Only Meeting includes your aliases and notes. Kiku stores your profile in this browser. Stopping a session or closing the panel leaves the key available. To remove the key, saved meetings, settings and drafts across all Kiku windows in this profile, select **? → Clear my data**. This also stops live sessions in those windows.
 
 Read [Security and privacy](SECURITY.md) and check [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) before using live features.
 

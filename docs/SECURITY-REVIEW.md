@@ -1,0 +1,46 @@
+# Kiku security review · 0.7.1
+
+## Decision
+
+Kiku is a personal, bring-your-own-key extension. This build reduces accidental disclosure, unintended recording and cross-window data retention. **A shared or privileged OpenAI key still belongs on a trusted server.** Anyone who controls the unlocked Chrome profile or the installed extension code can use the key while Kiku can use it. A key that unlocks automatically after an update shares that trust boundary.
+
+For a personal installation, use a dedicated restricted project key, leave **Remember key on this device** off on shared or managed computers, and monitor usage. Keep meeting history off unless the participants and your organization permit retention. If a key has been exposed, revoke it in the [OpenAI dashboard](https://platform.openai.com/api-keys). Removing the copy from Kiku does not revoke it.
+
+For a team deployment, authenticate users on a backend, apply per-user permissions and usage limits, proxy Responses requests and mint short-lived Realtime credentials. Follow [OpenAI’s key safety guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). This build retains the personal direct-to-OpenAI workflow.
+
+## Scope
+
+The review covered the 0.7.0 extension and the local 0.7.1 changes, including the credential lifecycle, storage access, WebRTC, Responses streaming, display and clipboard, history, Chrome permissions, packaging, release workflow and optional macOS updater. Reviewers used the public repository clone, controlled service responses and temporary browser profiles. No personal browser profile, live API key, real meeting, account activity, device configuration or installed scheduler was inspected. Severity describes the impact in this deployment, with exposure conditions listed below.
+
+## Findings and fixes
+
+| Priority | Exposure in 0.7.0 | Change in 0.7.1 | Verification |
+| --- | --- | --- | --- |
+| High | A pasted key in notes or aliases could be included repeatedly in model inputs or visible replies. | Reject or redact recognizable credentials in user fields, drafts, hints, structured output, streams and history. Filter the configured key from text at request boundaries. | [Secret filtering](../tests/secrets.test.js), [Responses](../tests/responses.test.js), [Realtime](../tests/transcription.test.js) and [panel](../tests/browser/panel.test.js) |
+| Medium | Session keys and drafts were readable as plaintext values by trusted extension contexts. A failed retention change could leave two copies. | Encrypt session items under separate labels, restrict both storage areas, remove the other retention mode before writing, and recheck the key under a lock before use. A failed transition may require re-entry. A damaged alias record cannot prevent independent removal of a stored key. | [Credential and storage tests](../tests/security.test.js), [panel](../tests/browser/panel.test.js), [restart](../tests/browser/history.test.js) |
+| High | Clear my data left other windows’ drafts behind. Older editors and late history writes could restore deleted content or a prior saving preference. | Reset all open panels in this installation, cancel pending work and invalidate old writes. Apply profile and history checks under separate cross-window locks. | [Archive](../tests/history.test.js), [history UI](../tests/browser/history.test.js) and [panel](../tests/browser/panel.test.js) |
+| High | A stale tab selection or a non-room Meet page could pass initial setup. | Require a room code, recheck the tab and media identity before WebRTC and stop when access is lost. This does not establish that participants consented. | [Capture](../tests/capture.test.js) and [browser capture](../tests/browser/capture.test.js) |
+| Medium | The optional scheduled updater accepted changes to browser capabilities without manual review. ZIP output paths could follow local links. | Check the complete reviewed manifest. Reject linked destinations and replace outputs via private staging. A previously installed scheduler requires a [separate upgrade](RELEASING.md#upgrade-an-existing-scheduler). | [macOS updater](../tests/mac-update.test.js) and [packaging](../tests/release.test.js) |
+
+## Boundaries that still matter
+
+- The [Chrome storage model](https://developer.chrome.com/docs/extensions/reference/api/storage) separates extension data from web pages. Authenticated encryption protects stored values in isolation. The non-extractable encryption key lives in the same Chrome profile. It cannot prevent a compromised extension from using the vault. The configured API key necessarily exists in memory during use.
+- The panel loads bundled scripts only, uses text nodes for model output, forbids frames and requires Trusted Types for script sinks. The worker accepts window-scoped draft writes from the bundled panel. No new Chrome permissions or third-party endpoints were added.
+- Audio from the entire selected tab still goes to OpenAI. The text filter cannot prevent disclosure through speech, screen sharing, a clipboard, arbitrary secret formats or confidential facts in notes. Treat all model responses as suggestions and review before copying or speaking. See [data flows and retention](../SECURITY.md).
+- A checksum detects a damaged file. A publisher who can replace both the ZIP and checksum or publish new code with the same permissions can still change behavior. Review the publisher and update source.
+- A local pattern scan of the reachable public Git history, working files and generated package found only synthetic test placeholders. The npm advisory check reported no known vulnerabilities in the locked development dependencies. Neither result establishes that a private key has never been exposed.
+
+## Reproduce the checks
+
+Follow [CONTRIBUTING.md](../CONTRIBUTING.md) for the development setup. Use synthetic data. The advisory query contacts npm. The test suites use simulated APIs.
+
+```sh
+npm audit --ignore-scripts
+npm test
+npm run test:browser
+npm run package
+npm run verify:release -- v0.7.1
+shasum -a 256 -c Kiku-Chrome.zip.sha256
+```
+
+The local assessment covered 108 unit tests and 33 Chromium tests. See the [offline checklist](TESTING.md#check-key-storage-offline) for manual verification.
