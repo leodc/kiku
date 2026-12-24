@@ -49,43 +49,107 @@ async function negotiate(peer, apiKey, keywords, signal) {
   await peer.setRemoteDescription({ type: 'answer', sdp });
 }
 
-// Final events can arrive out of order. The ordered data channel reports the
-// commits in speaking order, so use them to release completed turns.
-function transcriptEvents(onPartial, onFinal, noteSpeech) {
+// A labelled segment supplements the transcript. Split on a speaker change
+// only where a segment matches the corrected text, never append both sources.
+function finalItems({ id, final, speaker, segments }) {
+  const parts = [{ id, speaker, start: 0 }];
+  let cursor = 0;
+  for (const segment of segments.sort((a, b) => a.start - b.start)) {
+    const index = final.indexOf(segment.text, cursor);
+    if (index < 0) continue;
+    cursor = index + segment.text.length;
+    if (!index) parts[0].speaker = segment.speaker;
+    if (parts.at(-1).speaker !== segment.speaker) {
+      parts.push({ id: `${id}:${index}`, speaker: segment.speaker, start: index });
+    }
+  }
+  return parts.map(({ id, speaker, start }, i) => ({
+    id, speaker, text: final.slice(start, parts[i + 1]?.start).trim(), final: true,
+  }));
+}
+
+// The ordered channel acknowledges commits in speaking order. Transcripts
+// may arrive before their acknowledgement or finish in a different order.
+function transcriptEvents({ onPartial, onFinal, onItem, onPause }, noteSpeech) {
+  const unacknowledged = [];
   const commits = [];
-  const turns = new Map();
-  return event => {
+  const items = new Map();
+  // Keep only the item IDs for replay protection after a commit drains.
+  const finished = new Set();
+  let latest;
+
+  function commit() {
+    latest = {};
+    unacknowledged.push(latest);
+  }
+
+  // A pause belongs to the audio that preceded it, even if that commit
+  // hasn't been acknowledged or its transcript hasn't finished yet.
+  function pause() {
+    if (latest && !latest.done) latest.pause = true;
+    else onPause?.();
+  }
+
+  function receive(event) {
     const id = event.item_id;
-    if (!id) return;
-    const turn = turns.get(id) ?? { text: '' };
+    if (!id || finished.has(id)) return;
+    const item = items.get(id) ?? { id, text: '', segments: [], events: new Set() };
+    if (event.event_id && item.events.has(event.event_id)) return;
     switch (event.type) {
       case 'input_audio_buffer.committed':
-        commits.push(id);
+        if (item.commit) return;
+        if (!unacknowledged.length) commit();
+        item.commit = unacknowledged.shift();
+        commits.push(item);
         break;
       case 'conversation.item.input_audio_transcription.delta':
-        turn.text += event.delta;
-        if (!commits.includes(id)) noteSpeech();
+        if (item.final !== undefined || !event.delta) return;
+        item.text += event.delta;
+        if (!item.commit && !unacknowledged.length) noteSpeech();
+        break;
+      case 'conversation.item.input_audio_transcription.segment':
+        if (!event.speaker || !event.text?.trim()) return;
+        item.segments.push({ start: event.start, speaker: event.speaker, text: event.text.trim() });
         break;
       case 'conversation.item.input_audio_transcription.completed':
-        turn.final = event.transcript.trim();
+        if (item.final !== undefined) return;
+        item.final = event.transcript.trim();
+        if (event.speaker) item.speaker = event.speaker;
         break;
       default:
         return;
     }
-    turns.set(id, turn);
-    while (commits.length && turns.get(commits[0]).final !== undefined) {
+    if (event.event_id) item.events.add(event.event_id);
+    item.speaker ??= event.speaker;
+    items.set(id, item);
+
+    while (commits.length && commits[0].final !== undefined) {
       const next = commits.shift();
-      const { final } = turns.get(next);
-      turns.delete(next);
-      if (final) onFinal(final);
+      items.delete(next.id);
+      finished.add(next.id);
+      if (onItem) {
+        for (const part of finalItems(next)) onItem(part);
+      }
+      if (next.final) onFinal?.(next.final);
+      next.commit.done = true;
+      if (next.commit.pause) onPause?.();
     }
-    onPartial(Array.from(turns.values(), item => item.final ?? item.text).join(''));
-  };
+
+    // Only the first unresolved item can update the active meeting card.
+    const head = commits[0] ?? items.values().next().value;
+    if (onItem && head?.text && head.final === undefined && head.text !== head.preview) {
+      head.preview = head.text;
+      onItem({ id: head.id, text: head.text, final: false, speaker: head.speaker });
+    }
+    onPartial?.(Array.from(items.values(), part => part.final ?? part.text).join(''));
+  }
+
+  return { receive, commit, pause };
 }
 
-// gpt-live-transcribe does not support server VAD. End a turn on a pause
-// or split continuous speech so translations don't wait for a long monologue.
-function detectTurns(stream, context, channel, fail, video) {
+// gpt-live-transcribe does not support server VAD. Commit short buffers
+// for fast transcription, but report sustained silence separately.
+function detectTurns(stream, context, channel, fail, video, events) {
   const pause = video ? 0.3 : 0.35;
   const limit = video ? 3 : 4;
   const analyser = context.createAnalyser();
@@ -109,10 +173,15 @@ function detectTurns(stream, context, channel, fail, video) {
 
     const now = context.currentTime;
     const silent = firstVoice === undefined;
+    if (!video && silent && lastVoice !== undefined && now - lastVoice >= 1.2) {
+      events.pause();
+      lastVoice = undefined;
+    }
     if (silent && now - opened < 15) return;
     if (!silent && now - lastVoice < pause && now - firstVoice < limit) return;
     try {
       const type = silent ? 'input_audio_buffer.clear' : 'input_audio_buffer.commit';
+      if (!silent) events.commit();
       channel.send(JSON.stringify({ type }));
       opened = now;
       firstVoice = undefined;
@@ -137,7 +206,8 @@ function detectTurns(stream, context, channel, fail, video) {
 // The caller owns the tab's stream and playback context. Only tear down the
 // WebRTC session and our analysis branch, never the shared playback graph.
 export async function startTranscription({
-  stream, audioContext, apiKey, keywords = [], source = 'meet', onPartial, onFinal, onError, signal,
+  stream, audioContext, apiKey, keywords = [], source = 'meet',
+  onPartial, onFinal, onItem, onPause, onError, signal,
 }) {
   signal?.throwIfAborted();
   const [track] = stream.getAudioTracks();
@@ -183,17 +253,17 @@ export async function startTranscription({
         if (['failed', 'closed'].includes(peer.connectionState)) fail();
       };
       channel.onclose = channel.onerror = () => fail();
+      const events = transcriptEvents({ onPartial, onFinal, onItem, onPause }, () => detector?.noteSpeech());
       channel.onopen = () => {
         if (controller.signal.aborted) return;
         clearTimeout(timeout);
         try {
-          detector = detectTurns(stream, audioContext, channel, fail, source === 'video');
+          detector = detectTurns(stream, audioContext, channel, fail, source === 'video', events);
           resolve(stop);
         } catch {
           fail(new Error('Kiku couldn’t analyze the audio from this tab.'));
         }
       };
-      const receive = transcriptEvents(onPartial, onFinal, () => detector?.noteSpeech());
       channel.onmessage = ({ data }) => {
         if (controller.signal.aborted) return;
         try {
@@ -201,7 +271,7 @@ export async function startTranscription({
           if (event.type === 'error' || event.type === 'conversation.item.input_audio_transcription.failed') {
             fail();
           } else {
-            receive(event);
+            events.receive(event);
           }
         } catch {
           fail();

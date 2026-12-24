@@ -165,3 +165,110 @@ test('does not expose secrets in HTTP or data channel failures', async t => {
   assert.doesNotMatch(f.errors[0].message, /private/);
   assert.equal(f.peer.close.mock.callCount(), 2);
 });
+
+const committed = 'input_audio_buffer.committed';
+const delta = 'conversation.item.input_audio_transcription.delta';
+const segment = 'conversation.item.input_audio_transcription.segment';
+const completed = 'conversation.item.input_audio_transcription.completed';
+
+test('meeting snapshots start before commit and a corrected final replaces all deltas once', async t => {
+  const f = setup(t);
+  const items = [];
+  const stop = await f.start({ onPartial: undefined, onFinal: undefined, onItem: item => items.push(item) });
+  f.emit(delta, 'a', { event_id: 'd1', delta: '昨日' });
+  assert.deepEqual(items, [{ id: 'a', text: '昨日', final: false, speaker: undefined }]);
+  f.emit(delta, 'a', { event_id: 'd1', delta: '昨日' });
+  f.emit(delta, 'a', { event_id: 'd2', delta: 'の午後から', speaker: 'first guess' });
+  f.emit(committed, 'a');
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: ' 昨夜です。 ', speaker: 'confirmed' });
+  assert.equal(items.at(-1).speaker, 'confirmed');
+  f.emit(completed, 'a', { transcript: '昨日' });
+  f.emit(delta, 'a', { delta: '昨日' });
+  f.emit(committed, 'a');
+  assert.deepEqual(items.map(({ text, final }) => [text, final]), [
+    ['昨日', false], ['昨日の午後から', false], ['昨夜です。', true],
+  ]);
+  stop();
+  f.emit(delta, 'b', { delta: '次' });
+  assert.equal(items.length, 3);
+  assert.deepEqual(f.errors, []);
+});
+
+test('meeting updates stay in commit order, including empty corrections and early completions', async t => {
+  const f = setup(t);
+  const items = [];
+  await f.start({ onItem: ({ id, text, final }) => items.push([id, text, final]) });
+  f.emit(committed, 'a');
+  f.emit(delta, 'a', { delta: 'はい' });
+  f.emit(committed, 'b');
+  f.emit(delta, 'b', { delta: '私' });
+  f.emit(delta, 'b', { delta: 'が' });
+  f.emit(completed, 'c', { transcript: 'そうです。' });
+  f.emit(committed, 'c');
+  f.emit(delta, 'c', { delta: '古い' });
+  assert.deepEqual(items, [['a', 'はい', false]]);
+  f.emit(completed, 'a', { transcript: '  ' });
+  assert.deepEqual(items, [['a', 'はい', false], ['a', '', true], ['b', '私が', false]]);
+  f.emit(completed, 'b', { transcript: '私がやります。' });
+  assert.deepEqual(items.slice(-2), [['b', '私がやります。', true], ['c', 'そうです。', true]]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('sustained silence is delivered between speakers even before the first commit is acknowledged', async t => {
+  const f = setup(t);
+  const events = [];
+  await f.start({
+    onItem: ({ text, speaker }) => events.push([text, speaker]),
+    onPause: () => events.push('pause'),
+  });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.tick(1.21);
+  f.tick(1.3, 0.1);
+  f.tick(1.7);
+  f.emit(committed, 'a');
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: '朝です。', speaker: 'two' });
+  assert.deepEqual(events, []);
+  f.emit(segment, 'a', { text: '昨日', speaker: 'one', start: 0 });
+  f.emit(completed, 'a', { transcript: '昨日は' });
+  assert.deepEqual(events, [['昨日は', 'one'], 'pause', ['朝です。', 'two']]);
+  f.tick(2.51);
+  f.tick(4);
+  assert.deepEqual(events.slice(3), ['pause']);
+  assert.deepEqual(f.errors, []);
+});
+
+test('short audio cuts do not signal a pause while speech continues', async t => {
+  const f = setup(t);
+  const onPause = t.mock.fn();
+  await f.start({ onPause });
+  f.tick(0, 0.1);
+  f.tick(4.1, 0.1);
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: '昨日は' });
+  f.tick(4.6, 0.1);
+  f.tick(5);
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: '午後ではなく' });
+  f.tick(5.75);
+  assert.equal(onPause.mock.callCount(), 0);
+  f.tick(5.85);
+  assert.equal(onPause.mock.callCount(), 1);
+});
+
+test('speaker segments split corrected text only at aligned speaker changes without duplication', async t => {
+  const f = setup(t);
+  const items = [];
+  await f.start({ onItem: item => items.push(item) });
+  f.emit(committed, 'a');
+  f.emit(segment, 'a', { text: 'どう', speaker: 'x', start: 0 });
+  f.emit(segment, 'a', { text: 'ですか', speaker: 'x', start: 0.5 });
+  f.emit(segment, 'a', { text: 'はい', speaker: 'y', start: 1.25 });
+  f.emit(segment, 'a', { text: 'いいえ', speaker: 'z', start: 1.5 });
+  f.emit(completed, 'a', { transcript: 'どうですか？ はい。' });
+  assert.deepEqual(items.map(({ text, speaker }) => [text, speaker]), [['どうですか？', 'x'], ['はい。', 'y']]);
+  assert.notEqual(items[0].id, items[1].id);
+  assert.deepEqual(f.final, ['どうですか？ はい。']);
+});
