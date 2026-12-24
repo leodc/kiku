@@ -88,6 +88,17 @@ test('only captures active, accessible HTTPS Meet tabs after loading', async (t)
   assert.equal(getMediaStreamId.mock.callCount(), 0);
 });
 
+test('keeps the tab and room selected before model preparation', async t => {
+  const f = setup(t);
+  const expected = { tab: { id: f.tab.id }, selectedId: 'abc-defg-hij' };
+  f.tab.id++;
+  await assert.rejects(f.start({ expected }), /selected tab changed/);
+  f.tab.id--;
+  f.tab.url = 'https://meet.google.com/def-qrst-uvw';
+  await assert.rejects(f.start({ expected }), /selected tab changed/);
+  assert.equal(f.getMediaStreamId.mock.callCount(), 0);
+});
+
 test('exposes Meet metadata only from the validated tab while capture is running', async t => {
   const f = setup(t);
   f.tab.title = 'Meet - abc-defg-hij';

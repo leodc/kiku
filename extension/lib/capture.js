@@ -78,11 +78,15 @@ export async function inspectCaptureTab(mode) {
 }
 
 // Recheck at Start. A previous setup check never authorizes a later capture.
-export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel, onMeetingTitle }) {
+export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel, onMeetingTitle, expected }) {
   signal?.throwIfAborted();
   const { tab, selectedId, error } = await inspectCaptureTab(mode);
   signal?.throwIfAborted();
   if (error) throw new Error(error);
+  // A local model may take several seconds to prepare after the user's click.
+  if (expected && (expected.tab.id !== tab.id || expected.selectedId !== selectedId)) {
+    throw new Error('The selected tab changed. Return to your tab and start again.');
+  }
   const { tabs, tabCapture } = chrome;
   const site = sources[mode];
   const { name } = site;
