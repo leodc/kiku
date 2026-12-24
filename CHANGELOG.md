@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Open **Translate** at the bottom of the panel and keep reading live captions. Enter translates a phrase, Shift+Enter adds a line and Escape clears and closes the input.
+- Typed translations into Japanese show one copyable rōmaji reading by default. Spanish and English remain available for Japanese input. Caption and suggested reply preferences still work independently.
+
 ## 0.7.1
 
 - Encrypt session credentials and meeting drafts, limit storage access to trusted extension contexts and filter accidental keys from text and model output.
