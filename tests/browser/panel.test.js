@@ -45,7 +45,11 @@ async function checkCredential(page, configured) {
     const contains = async area => JSON.stringify(await chrome.storage[area].get(null)).includes(key);
     return { local: await contains('local'), session: await contains('session'), sync: await contains('sync') };
   }, fakeKey);
-  assert.deepEqual(storage, { local: false, session: configured, sync: false });
+  assert.deepEqual(storage, { local: false, session: false, sync: false });
+  assert.equal(await page.evaluate(async () => {
+    const { openaiKey } = await chrome.storage.session.get('openaiKey');
+    return Boolean(openaiKey?.data && openaiKey?.iv && openaiKey.v === 1);
+  }), configured);
 }
 
 test('the English setup starts empty and offers Meeting and Video', async t => {
@@ -198,6 +202,28 @@ test('an encryption failure saves no credential and exposes no error details', a
   await page.keyboard.press('Escape');
   await checkCredential(page, false);
   assert.equal(await hasSavedKey(page), false);
+});
+
+test('a damaged profile cannot prevent removal of the independent remembered key', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', profile);
+  await page.fill('#key', fakeKey);
+  await page.check('#remember-key');
+  await saveSettings(page);
+  await page.evaluate(async () => {
+    const { profile } = await chrome.storage.local.get('profile');
+    profile.aliases.data = 'invalid';
+    await chrome.storage.local.set({ profile });
+  });
+  await reloadPanel(page);
+  await page.click('#settings');
+  await page.click('#remove-key');
+  await saveSettings(page);
+  await checkCredential(page, false);
+  assert.equal(await hasSavedKey(page), false);
+  const aliasData = await page.evaluate(async () => (await chrome.storage.local.get('profile')).profile.aliases.data);
+  assert.equal(aliasData, 'invalid');
 });
 
 test('unreadable saved keys stay removable and cannot fall back to a stale session key', async t => {
@@ -476,4 +502,122 @@ test('typed translation hides error details and cancels the pending retry on Esc
   assert.equal(await page.inputValue('#translate-input'), '');
   assert.ok(await page.isHidden('#translate-error'));
   assert.ok(await page.isDisabled('#translate-submit'));
+});
+
+test('rejects credentials outside Settings and hides an unsaved key on blur and storage failure', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', 'Mina ' + fakeKey);
+  await page.fill('#key', fakeKey);
+  await page.click('#reveal');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await page.getAttribute('#key', 'type'), 'password');
+  await page.click('#save-settings');
+  await page.waitForSelector('#settings-error');
+  assert.match(await page.innerText('#settings-error'), /aliases/);
+  assert.ok(!await page.evaluate(async () => (await chrome.storage.local.get('profile')).profile));
+  await page.fill('#profile-name', profile);
+  await page.fill('#key', 'Bearer ' + fakeKey);
+  await page.click('#save-settings');
+  assert.match(await page.innerText('#settings-error'), /without spaces/);
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.fill('#aliases', 'ミナ' + fakeKey);
+  await page.fill('#notes', 'Update ' + fakeKey);
+  await page.click('#en');
+  await reloadPanel(page);
+  assert.equal(await page.inputValue('#aliases'), 'ミナ[redacted]');
+  assert.equal(await page.inputValue('#notes'), 'Update [redacted]');
+  await page.click('#translate-open');
+  await page.fill('#translate-input', 'Translate ' + fakeKey);
+  await page.click('#translate-submit');
+  await page.waitForSelector('#translate-error');
+  assert.match(await page.innerText('#translate-error'), /possible API key/);
+  assert.equal(await page.inputValue('#translate-input'), '');
+  await page.keyboard.press('Escape');
+  await checkCredential(page, true);
+});
+
+test('failed key storage transitions cannot leave a stale session fallback', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.click('#settings');
+  await page.check('#remember-key');
+  await page.fill('#key', 'sk-new-fake-replacement');
+  await page.click('#reveal');
+  await page.evaluate(() => {
+    chrome.storage.local.set = async () => { throw new Error('private details'); };
+  });
+  await page.click('#save-settings');
+  await page.waitForSelector('#settings-error');
+  assert.doesNotMatch(await page.innerText('#settings-error'), /private details|sk-new/);
+  assert.equal(await page.getAttribute('#key', 'type'), 'password');
+  assert.equal(await page.inputValue('#key'), '');
+  await reloadPanel(page);
+  await checkCredential(page, false);
+  assert.equal(await hasSavedKey(page), false);
+});
+
+test('Clear my data purges every draft and closes sensitive views in other panels', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', profile);
+  await page.fill('#key', fakeKey);
+  await page.check('#save-history');
+  await saveSettings(page);
+  await page.fill('#notes', 'Project draft');
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await second.waitForFunction(() => document.getElementById('start').onclick);
+  await second.fill('#notes', 'Another meeting');
+  await second.click('#translate-open');
+  await second.fill('#translate-input', 'Private translation');
+  await page.evaluate(async () => {
+    const { storeDraft } = await import('./lib/session.js');
+    await storeDraft('draft:345', { context: 'Other window', target: 'en' }, undefined);
+  });
+  await page.click('#help');
+  await page.click('#forget');
+  await second.waitForSelector('#translator', { state: 'hidden' });
+  assert.equal(await second.inputValue('#translate-input'), '');
+  assert.equal(await second.inputValue('#aliases'), '');
+  assert.equal(await second.inputValue('#notes'), '');
+  const remaining = await page.evaluate(async () => {
+    const { storeDraft } = await import('./lib/session.js');
+    await storeDraft('draft:345', { context: 'Delayed write' }, undefined);
+    return Object.keys(await chrome.storage.session.get(null)).filter(key => key.startsWith('draft:'));
+  });
+  assert.deepEqual(remaining, []);
+  await reloadPanel(second);
+  await checkCredential(second, false);
+  assert.equal(await second.inputValue('#notes'), '');
+});
+
+test('a stale profile editor cannot enable history again or restore erased names', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', profile);
+  await page.check('#save-history');
+  await saveSettings(page);
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await second.waitForFunction(() => document.getElementById('start').onclick);
+  await second.click('#settings');
+  await page.click('#settings');
+  await page.uncheck('#save-history');
+  await page.fill('#profile-name', '');
+  await saveSettings(page);
+  await second.click('#save-settings');
+  await second.waitForSelector('#settings-error');
+  assert.match(await second.innerText('#settings-error'), /another window/);
+  const saved = await page.evaluate(async () => (await chrome.storage.local.get('profile')).profile);
+  assert.equal(saved.saveHistory, false);
+  assert.equal(saved.aliases, '');
+  await page.click('#help');
+  await page.click('#forget');
+  await second.waitForSelector('#settings-dialog', { state: 'hidden' });
+  assert.equal(await second.inputValue('#profile-name'), '');
+  assert.equal(await second.inputValue('#key'), '');
 });

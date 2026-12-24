@@ -1,56 +1,79 @@
 import { seal, unseal } from './vault.js';
 
-const label = 'credential:openai';
+const savedLabel = 'credential:openai';
+const sessionLabel = 'credential:session';
 const locked = task => navigator.locks.request('kiku-credential', task);
 
+export function validKey(key) {
+  // Bearer tokens must be a single printable ASCII value, never a header or prose.
+  return typeof key === 'string' && /^[A-Za-z0-9._~-]{8,512}$/.test(key);
+}
+
 async function read() {
-  const { rememberedOpenaiKey } = await chrome.storage.local.get('rememberedOpenaiKey');
-  if (rememberedOpenaiKey === undefined) {
-    const { openaiKey } = await chrome.storage.session.get('openaiKey');
-    return { key: typeof openaiKey === 'string' ? openaiKey : '', remembered: false };
+  const { local, session } = chrome.storage;
+  const { rememberedOpenaiKey } = await local.get('rememberedOpenaiKey');
+  const { openaiKey } = await session.get('openaiKey');
+  const remembered = rememberedOpenaiKey !== undefined;
+  // Never fall back to an older session copy if the saved entry is damaged.
+  // Reloads discard legacy plaintext session keys. Also remove any left behind.
+  if (openaiKey !== undefined && (remembered || typeof openaiKey === 'string')) {
+    await session.remove('openaiKey');
   }
-  // Keep a damaged entry removable. Never substitute a stale session credential.
-  try {
-    const key = await unseal(rememberedOpenaiKey, label);
-    if (typeof key === 'string' && key.trim()) return { key, remembered: true };
-  } catch {
-    // The vault may be temporarily unavailable. Only an explicit edit replaces the entry.
+  const envelope = remembered ? rememberedOpenaiKey : openaiKey;
+  if (envelope && typeof envelope === 'object') {
+    try {
+      const key = await unseal(envelope, remembered ? savedLabel : sessionLabel);
+      if (validKey(key)) return { key, remembered, id: envelope.iv };
+    } catch {
+      // Keep an unreadable saved entry removable without making it usable.
+    }
   }
-  return { key: '', remembered: true };
+  return { key: '', remembered };
 }
 
 async function write(key, remember) {
   const { local, session } = chrome.storage;
-  if (key && remember) {
-    const rememberedOpenaiKey = await seal(key, label);
-    await local.set({ rememberedOpenaiKey });
+  if (!key) {
+    // Remove both copies even if one storage area reports a failure.
+    const attempts = await Promise.allSettled([session.remove('openaiKey'), local.remove('rememberedOpenaiKey')]);
+    if (attempts.some(result => result.status === 'rejected')) throw new Error('Could not remove the key.');
+    return;
+  }
+  if (!validKey(key)) throw new Error('Invalid API key.');
+  // Encrypt first. Remove the previous retention mode before installing the
+  // new one so an interrupted write cannot leave two credentials behind.
+  const envelope = await seal(key, remember ? savedLabel : sessionLabel);
+  if (remember) {
     await session.remove('openaiKey');
+    await local.set({ rememberedOpenaiKey: envelope });
   } else {
-    if (key) await session.set({ openaiKey: key });
-    else await session.remove('openaiKey');
     await local.remove('rememberedOpenaiKey');
+    await session.set({ openaiKey: envelope });
   }
 }
 
 export class CredentialChangedError extends Error {}
 
-// Panels in separate windows share one credential. Re-read under the same lock
-// after storage notifications so intermediate writes cannot restore an old key.
+// Retain only status and the encrypted entry's random identifier between uses.
+// Recheck the entry under the shared lock before handing a key to a request.
 export function credentialStore(onChange) {
-  let current = { key: '', remembered: false };
+  let current = { configured: false, remembered: false };
   let revision = 0;
 
-  function apply(next) {
-    const changed = current.key !== next.key;
-    if (!changed && current.remembered === next.remembered) return;
-    current = next;
+  function apply({ key, id, remembered }) {
+    const configured = Boolean(key);
+    const changed = current.id !== id || current.configured !== configured;
+    if (!changed && current.remembered === remembered) return;
+    current = { configured, remembered, id };
     revision++;
     onChange(changed);
   }
 
   async function refresh() {
     try {
-      apply(await read());
+      const next = await read();
+      apply(next);
+      return next.key;
     } catch {
       apply({ key: '', remembered: true });
       throw new Error('Kiku couldn’t read key storage.');
@@ -58,35 +81,44 @@ export function credentialStore(onChange) {
   }
 
   async function load() {
-    await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
     chrome.storage.onChanged.addListener((changes, area) => {
       if ((area === 'local' && changes.rememberedOpenaiKey) || (area === 'session' && changes.openaiKey)) {
-        locked(refresh).catch(() => {}); // refresh already cleared the unusable credential.
+        locked(refresh).catch(() => {});
       }
     });
     await locked(refresh);
   }
 
-  function save({ expected, replacement, remember, remove }) {
+  function getKey() {
+    const expected = revision;
     return locked(async () => {
-      await refresh();
-      if (expected !== revision) throw new CredentialChangedError();
-      const key = remove ? '' : replacement || current.key;
-      await write(key, remember);
-      apply({ key, remembered: Boolean(key && remember) });
+      const key = await refresh();
+      if (expected !== revision || !key) throw new Error('Check your API key in Settings.');
+      return key;
     });
   }
 
-  function clear() {
+  async function replace(key, remember) {
+    try {
+      await write(key, remember);
+    } finally {
+      // Reflect the actual state even if a storage operation only partly succeeded.
+      await refresh();
+    }
+  }
+
+  function save({ expected, replacement, remember, remove }) {
     return locked(async () => {
-      await write('', false);
-      apply({ key: '', remembered: false });
+      const key = await refresh();
+      if (expected !== revision) throw new CredentialChangedError();
+      await replace(remove ? '' : replacement || key, remember);
     });
   }
 
   return {
-    load, save, clear,
-    get key() { return current.key; },
+    load, save, getKey,
+    clear: () => locked(() => replace('', false)),
+    get configured() { return current.configured; },
     get remembered() { return current.remembered; },
     get revision() { return revision; },
   };

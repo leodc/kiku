@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="panel.css">
   <script src="panel.js" type="module"></script>
 </head>
-<body>
+<body inert>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 5a1.4 1.4 0 0 1 2.1-1.2l12 7a1.4 1.4 0 0 1 0 2.4l-12 7A1.4 1.4 0 0 1 6 19Z"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v5l3 2"/></symbol>
@@ -249,7 +249,7 @@
         </div>
         <div class="input-wrap">
           <svg><use href="#i-key"/></svg>
-          <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…" aria-describedby="key-hint">
+          <input id="key" type="password" maxlength="513" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…" aria-describedby="key-hint">
           <button class="icon" id="reveal" aria-label="Show key"><svg><use href="#i-show"/></svg></button>
         </div>
         <label for="remember-key" class="row">Remember key on this device<input type="checkbox" id="remember-key" aria-describedby="key-hint"></label>
@@ -292,7 +292,7 @@
     <p><b>Video</b> adds live captions for Japanese speech on HTTPS sites. Click <b>Start translating</b> and play the video. Use audio you may share with OpenAI. Protected content may be silent. Kiku leaves your meeting profile and notes out of video translations.</p>
     <p>Use <b>Translate</b> for typed text. Press Ctrl+Enter or ⌘+Enter to translate. In <b>Settings</b>, turn on Japanese or rōmaji to show them alongside captions.</p>
     <p>Kiku sends tab audio and text to OpenAI. It never uses your microphone. Pausing playback or switching tabs can leave capture running. Click <b>Stop</b> when finished.</p>
-    <p>Restarting Chrome or reloading Kiku clears meeting drafts and session-only keys. To keep a key across updates, enable <b>Remember key on this device</b> in Settings. Only Meeting can save history, and only if enabled in Settings. Clear my data removes saved meetings too.</p>
+    <p>Restarting Chrome or reloading Kiku clears meeting drafts and session-only keys. To keep a key across updates, enable <b>Remember key on this device</b> in Settings. Only Meeting can save history, and only if enabled in Settings. Clear my data removes your key, settings, saved meetings and drafts across all windows in this Chrome profile.</p>
     <div class="row">
       <button id="forget" class="pill">Clear my data</button>
       <span id="version" class="hint"></span>

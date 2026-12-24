@@ -315,10 +315,11 @@ for (const [source, url] of [
     assert.equal(stop.playback, 'closed');
     assert.equal(stop.key, '');
     const { openaiKey, ...drafts } = stop.session;
-    assert.equal(openaiKey, 'sk-test-fake-key-for-offline-checks');
-    assert.deepEqual(Object.values(drafts), source === 'video' ? [] : [
-      { context: notes, target: 'en' },
-    ]);
+    assert.ok(openaiKey.data && openaiKey.iv && openaiKey.v === 1);
+    assert.ok(!JSON.stringify(stop.session).includes('sk-test-fake-key-for-offline-checks'));
+    assert.ok(!JSON.stringify(stop.session).includes(notes));
+    assert.equal(Object.keys(drafts).length, source === 'video' ? 0 : 1);
+    if (meeting) assert.ok(Object.values(drafts)[0].data);
   });
 }
 

@@ -1,3 +1,6 @@
+import { protectStorage, loadDraft } from './lib/session.js';
+import { containsSecret, redactSecrets } from './lib/secrets.js';
+import { interpret, interpretPreview } from './lib/interpret.js';
 import { meetingHistory } from './lib/meeting-history.js';
 import { textTranslator } from './lib/translator.js';
 import { settingsMenu } from './lib/settings.js';
@@ -23,6 +26,7 @@ let guideRevision = 0;
 const settings = settingsMenu({
   isVideo: () => source === 'video',
   isListening: () => Boolean(current && !current.controller.signal.aborted),
+  onReset: clearPanel,
   onKeyChanged: () => {
     translator.keyChanged();
     finish('Kiku stopped listening because the OpenAI API key changed.');
@@ -61,9 +65,10 @@ function saveDraft() {
   meetingDraft.context = notes.value;
   meetingDraft.target = target;
   if (!draftKey) return;
-  chrome.storage.session.set({
-    [draftKey]: meetingDraft,
-  }).catch(() => toast('Kiku couldn’t save the draft for this session.'));
+  const failed = () => toast('Kiku couldn’t save the draft for this session.');
+  chrome.runtime.sendMessage({
+    type: 'storeDraft', id: draftKey, draft: meetingDraft, generation: settings.generation,
+  }).then(saved => { if (!saved) failed(); }, failed);
 }
 
 function showAliases() {
@@ -72,8 +77,15 @@ function showAliases() {
   byId('use-profile').hidden = override === undefined || !settings.aliases;
 }
 
+function guardMeetingInput(field) {
+  if (!containsSecret(field.value)) return;
+  field.value = redactSecrets(field.value);
+  alertUser('Kiku removed a possible API key. Enter keys only in Settings.');
+}
+
 function saveAliases() {
   if (source !== 'meet') return;
+  guardMeetingInput(aliases);
   if (aliases.value === settings.aliases) delete meetingDraft.aliases;
   else meetingDraft.aliases = aliases.value;
   showAliases();
@@ -265,7 +277,6 @@ function release() {
   archive.end();
   current.controller.abort();
   clearInterval(current.timer);
-  current.options.apiKey = '';
 }
 
 function reset(message) {
@@ -304,13 +315,24 @@ function finish(reason) {
   byId('waiting').querySelector('p').textContent = 'Kiku didn’t detect any speech.';
 }
 
+// A request receives a fresh credential after the session and key are checked.
+// The live conversation and its archived turns never own the credential.
+function authenticated(request) {
+  return async input => {
+    input.signal.throwIfAborted();
+    const apiKey = await settings.getApiKey();
+    input.signal.throwIfAborted();
+    return request({ ...input, apiKey });
+  };
+}
+
 async function start() {
   if (current) return;
-  if (!settings.apiKey) return settings.open(true);
+  if (!settings.configured) return settings.open(true);
   alertUser('');
   const video = source === 'video';
   const options = {
-    source, target, apiKey: settings.apiKey,
+    source, target,
     get includeReading() { return settings.showRomaji; },
   };
   let keywords = [];
@@ -323,7 +345,10 @@ async function start() {
   }
   const controller = new AbortController();
   const { signal } = controller;
-  const chat = conversation({ options, signal, onChange: renderTurn, onSelect: selectTurn });
+  const chat = conversation({
+    options, signal, onChange: renderTurn, onSelect: selectTurn,
+    translate: authenticated(interpret), preview: authenticated(interpretPreview),
+  });
   const session = current = { options, controller, chat };
   byId('tools').hidden = byId('setup').hidden = true;
   byId('controls').hidden = byId('meeting').hidden = false;
@@ -341,11 +366,16 @@ async function start() {
   setState('connecting', 'Connecting', 'Cancel', 'close');
   const interrupt = reason => { if (!signal.aborted) finish(reason); };
   try {
+    const apiKey = await settings.getApiKey();
+    if (signal.aborted) return;
+    if (!video && (containsSecret(options.aliases, apiKey) || containsSecret(options.context, apiKey))) {
+      return reset('Remove the API key from meeting notes and aliases before starting.');
+    }
     const { stream, audioContext } = await captureTab({
       source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
     });
     await startTranscription({
-      stream, audioContext, signal, source, apiKey: options.apiKey, keywords,
+      stream, audioContext, signal, source, apiKey, keywords,
       ...(video ? {
         onPartial: showPartial,
         onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
@@ -368,7 +398,24 @@ async function start() {
   }
 }
 
+function clearPanel() {
+  archive.reset();
+  translator.reset();
+  meetingDraft = {};
+  videoTarget = undefined;
+  byId('source').value = 'meet';
+  reset();
+  changeSource();
+  byId('info').close();
+}
+
 async function initialize() {
+  try {
+    await protectStorage();
+  } catch {
+    alertUser('Kiku couldn’t restrict access to Chrome storage. Reload the extension to try again.');
+    return;
+  }
   try {
     await settings.load();
   } catch {
@@ -395,17 +442,17 @@ async function initialize() {
       if (tab.active && (change.status || change.url)) refreshInWindow(tab);
     });
     draftKey = 'draft:' + id;
-    const saved = (await chrome.storage.session.get(draftKey))[draftKey];
-    if (saved) {
-      meetingDraft = saved;
-    }
+    meetingDraft = await loadDraft(draftKey);
   } catch {
     toast('This draft will be lost when you close the panel.');
   }
   byId('source').onchange = changeSource;
   changeSource();
   for (const lang of ['es', 'en']) byId(lang).onclick = () => { setTarget(lang); saveDraft(); };
-  notes.oninput = saveDraft;
+  notes.oninput = () => {
+    guardMeetingInput(notes);
+    saveDraft();
+  };
   aliases.oninput = saveAliases;
   byId('use-profile').onclick = () => {
     delete meetingDraft.aliases;
@@ -417,23 +464,12 @@ async function initialize() {
   byId('context').onclick = showDetails;
   byId('forget').onclick = async () => {
     try {
-      await settings.forget();
-      await archive.clear();
-      if (draftKey) await chrome.storage.session.remove(draftKey);
+      await settings.forget(archive.clear);
     } catch {
       byId('info').close();
       return alertUser('Kiku couldn’t clear all your data. Please try again.');
     }
-    meetingDraft = {};
-    videoTarget = undefined;
-    byId('source').value = 'meet';
-    changeSource();
-    setTarget('es');
-    byId('details').close();
-    byId('who').textContent = byId('what').textContent = '';
-    byId('info').close();
-    alertUser('');
-    toast('Panel data cleared');
+    toast('Kiku data cleared in all windows');
   };
   byId('start').onclick = start;
   byId('dismiss').onclick = () => current.chat.dismiss();
@@ -446,6 +482,7 @@ async function initialize() {
     if (current && byId('latest').hidden) scrollDown();
   });
   window.addEventListener('pagehide', release);
+  document.body.inert = false;
 }
 
 initialize();

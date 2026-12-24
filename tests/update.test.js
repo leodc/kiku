@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
-
-const source = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+let instance = 0;
 
 async function check({ disk = '0.10.0', type = 'development', panels = [], session = {} } = {}) {
   let reloaded = false;
   let checked = false;
   const url = 'chrome-extension://local/manifest.json';
+  let start;
   const chrome = {
+    windows: { onRemoved: { addListener() {} } },
     action: { onClicked: { addListener() {} } },
     management: { getSelf: async () => ({ installType: type }) },
-    storage: { session: { get: async () => session } },
+    storage: { session: { getBytesInUse: async () => Object.keys(session).length } },
     runtime: {
-      onStartup: { addListener() {} },
+      onMessage: { addListener() {} },
+      onStartup: { addListener(listener) { start = listener; } },
       getManifest: () => ({ version: '0.4.0' }),
       getURL: file => 'chrome-extension://local/' + file,
       getContexts: async () => panels,
@@ -27,7 +27,16 @@ async function check({ disk = '0.10.0', type = 'development', panels = [], sessi
     assert.equal(config.cache, 'no-store');
     return Response.json({ version: disk });
   };
-  await runInNewContext(source + '\nactivateLocalUpdate()', { chrome, fetch });
+  const previous = globalThis.fetch;
+  globalThis.chrome = chrome;
+  globalThis.fetch = fetch;
+  try {
+    await import('../extension/background.js?startup=' + ++instance);
+    await start();
+  } finally {
+    globalThis.fetch = previous;
+    delete globalThis.chrome;
+  }
   return { checked, reloaded };
 }
 

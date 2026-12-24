@@ -1,3 +1,4 @@
+import { containsSecret } from './secrets.js';
 import { translate } from './translate.js';
 
 const byId = id => document.getElementById(id);
@@ -14,9 +15,9 @@ export function textTranslator({ settings, appendLine }) {
   let pending;
 
   function refresh() {
-    addKey.hidden = Boolean(settings.apiKey);
-    submit.hidden = !settings.apiKey;
-    submit.disabled = !settings.apiKey || !input.value.trim() || Boolean(pending);
+    addKey.hidden = Boolean(settings.configured);
+    submit.hidden = !settings.configured;
+    submit.disabled = !settings.configured || !input.value.trim() || Boolean(pending);
     submit.querySelector('span').textContent = pending ? 'Translating…' : 'Translate';
     byId('translate-count').textContent = input.value.length;
   }
@@ -48,8 +49,14 @@ export function textTranslator({ settings, appendLine }) {
     const request = pending = new AbortController();
     refresh();
     try {
+      const apiKey = await settings.getApiKey();
+      if (request.signal.aborted) return;
+      if (containsSecret(input.value, apiKey)) {
+        input.value = '';
+        throw new Error('Kiku removed a possible API key. Enter keys only in Settings.');
+      }
       const result = await translate({
-        apiKey: settings.apiKey, target: target.value, text: input.value, signal: request.signal,
+        apiKey, target: target.value, text: input.value, signal: request.signal,
       });
       if (request.signal.aborted || !dialog.open) return;
       if (result.reading) appendLine(output, 'romaji', result.reading);
@@ -85,5 +92,8 @@ export function textTranslator({ settings, appendLine }) {
   addKey.onclick = () => settings.open(true);
   dialog.onclose = clear;
   window.addEventListener('pagehide', clear);
-  return { keyChanged: invalidate };
+  return {
+    keyChanged: invalidate,
+    reset() { clear(); dialog.close(); },
+  };
 }

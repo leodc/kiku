@@ -45,12 +45,13 @@ test('the extension keeps its reviewed access to Chrome and OpenAI', () => {
   assert.deepEqual(manifest.permissions.toSorted(), ['activeTab', 'sidePanel', 'storage', 'tabCapture']);
   assert.deepEqual(manifest.host_permissions, ['https://api.openai.com/*']);
   assert.equal(manifest.incognito, 'not_allowed');
+  assert.deepEqual(manifest.background, { service_worker: 'background.js', type: 'module' });
   for (const key of ['content_scripts', 'externally_connectable', 'optional_host_permissions',
     'optional_permissions', 'web_accessible_resources', 'update_url']) {
     assert.ok(!Object.hasOwn(manifest, key), 'Review new access before release: ' + key);
   }
   assert.equal(manifest.content_security_policy.extension_pages,
-    "default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'");
+    "default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'");
 });
 
 test('packages only reviewed files and verifies a repeatable ZIP with a separate checksum', t => {
