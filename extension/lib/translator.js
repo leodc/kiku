@@ -1,14 +1,17 @@
 import { containsSecret } from './secrets.js';
 import { translate } from './translate.js';
+import { translate as translateLocal } from './local-engine.js';
 
 const byId = id => document.getElementById(id);
 
 // Typed text belongs to the footer and never becomes part of the meeting draft.
-export function textTranslator({ settings, appendLine }) {
+export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
   const section = byId('translator');
   const opener = byId('translate-open');
   const input = byId('translate-input');
+  const source = byId('translate-source');
   const target = byId('translate-target');
+  const japanese = target.querySelector('option[value="ja"]');
   const submit = byId('translate-submit');
   const addKey = byId('translate-settings');
   const count = byId('translate-count');
@@ -17,10 +20,13 @@ export function textTranslator({ settings, appendLine }) {
   let pending;
 
   function refresh() {
-    input.placeholder = target.value === 'ja' ? 'Type a phrase…' : 'Type Japanese…';
-    addKey.hidden = Boolean(settings.configured);
-    submit.hidden = !settings.configured;
-    submit.disabled = !settings.configured || !input.value.trim() || Boolean(pending);
+    const local = isLocal();
+    const ready = local || settings.configured;
+    input.placeholder = local ? 'Type ' + source.selectedOptions[0].textContent + '…' :
+      target.value === 'ja' ? 'Type a phrase…' : 'Type Japanese…';
+    addKey.hidden = ready;
+    submit.hidden = !ready;
+    submit.disabled = !ready || !input.value.trim() || Boolean(pending);
     submit.setAttribute('aria-busy', Boolean(pending));
     submit.setAttribute('aria-label', pending ? 'Translating…' : 'Translate');
     count.hidden = input.value.length < input.maxLength - 200;
@@ -37,11 +43,21 @@ export function textTranslator({ settings, appendLine }) {
   }
 
   function reset() {
+    const local = isLocal();
     section.hidden = true;
     opener.hidden = false;
     opener.setAttribute('aria-expanded', 'false');
     input.value = '';
-    target.value = 'ja';
+    source.hidden = !local;
+    source.value = 'ja';
+    target.value = local ? 'es' : 'ja';
+    japanese.textContent = local ? 'Japanese' : 'Rōmaji';
+    japanese.setAttribute('aria-label', local ? 'Japanese' : 'Japanese in rōmaji');
+    byId('translate-provider').textContent = local ? 'Local · Mac' : 'OpenAI · API charges apply';
+    submit.title = local ? 'Translate on this Mac (Enter)' : 'Translate with OpenAI (Enter) · API charges apply';
+    input.setAttribute('aria-description', local ?
+      'Enter translates this text on your Mac. Shift+Enter adds a line.' :
+      'Enter sends this text to OpenAI. API charges apply. Shift+Enter adds a line.');
     invalidate();
   }
 
@@ -55,21 +71,30 @@ export function textTranslator({ settings, appendLine }) {
     if (section.hidden || submit.disabled) return;
     invalidate();
     const request = pending = new AbortController();
+    const local = isLocal();
+    const text = input.value.trim();
     const language = target.value;
     refresh();
     try {
-      const apiKey = await settings.getApiKey();
+      const apiKey = local ? undefined : await settings.getApiKey();
       if (request.signal.aborted) return;
-      if (containsSecret(input.value, apiKey)) {
+      if (containsSecret(text, apiKey)) {
         input.value = '';
         throw new Error('Kiku removed a possible API key. Enter keys only in Settings.');
       }
-      const result = await translate({
-        apiKey, target: language, text: input.value, signal: request.signal,
-      });
-      if (request.signal.aborted) return;
-      if (language === 'ja') appendLine(output, 'romaji', result.reading);
-      else appendLine(output, language, result.translation);
+      const options = { target: language, text, signal: request.signal };
+      if (local) {
+        await allowLocal();
+        if (request.signal.aborted) return;
+        const translation = await translateLocal({ ...options, input: source.value });
+        if (request.signal.aborted) return;
+        appendLine(output, language, translation);
+      } else {
+        const result = await translate({ ...options, apiKey });
+        if (request.signal.aborted) return;
+        if (language === 'ja') appendLine(output, 'romaji', result.reading);
+        else appendLine(output, language, result.translation);
+      }
       output.scrollTop = 0;
     } catch (cause) {
       if (request.signal.aborted) return;
@@ -91,10 +116,16 @@ export function textTranslator({ settings, appendLine }) {
     input.focus({ preventScroll: true });
   };
   byId('translate-close').onclick = close;
-  target.onchange = () => {
-    invalidate();
-    input.focus({ preventScroll: true });
-  };
+  for (const field of [source, target]) {
+    field.onchange = () => {
+      if (isLocal() && source.value === target.value) {
+        const other = field === source ? target : source;
+        other.value = field.value === 'ja' ? 'es' : 'ja';
+      }
+      invalidate();
+      input.focus({ preventScroll: true });
+    };
+  }
   input.oninput = invalidate;
   input.onkeydown = event => {
     if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
@@ -107,5 +138,6 @@ export function textTranslator({ settings, appendLine }) {
   submit.onclick = run;
   addKey.onclick = () => settings.open(true);
   window.addEventListener('pagehide', reset);
+  reset();
   return { keyChanged: invalidate, reset };
 }
