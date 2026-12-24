@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { conversation } from '../extension/lib/conversation.js';
 
-function setup() {
-  const calls = [], selections = [], changes = [];
+function setup(target = 'en') {
+  const calls = [], previews = [], selections = [], changes = [];
   const controller = new AbortController();
   const chat = conversation({
-    options: { target: 'en', context: 'APP-1 is still under review.' },
+    options: { target, context: 'APP-1 is still under review.' },
     signal: controller.signal,
     onChange(turn) { changes.push(turn.text); },
     onSelect(turn) { selections.push(turn?.text ?? null); },
+    preview: input => new Promise((resolve, reject) => previews.push({ input, resolve, reject })),
     translate: input => new Promise((resolve, reject) => calls.push({ input, resolve, reject })),
   });
-  return { chat, calls, selections, changes, controller };
+  return { chat, calls, previews, selections, changes, controller };
 }
 const addressed = { translation: 'Question', reply: { es: 'Respuesta' }, addressed: true };
 const other = { translation: 'Comment', reply: null, addressed: false };
@@ -120,4 +121,111 @@ test('caption previews stay separate from final text, archive data and suggestio
   controller.abort();
   calls[1].input.onTranslation('Too late');
   assert.ok(!next.preview);
+});
+
+for (const [target, early, mid, corrected] of [
+  ['es', 'Ayer', 'Ayer por la tarde', 'Ayer por la mañana agregué el cambio.'],
+  ['en', 'Yesterday', 'Yesterday afternoon', 'I added the change yesterday morning.'],
+]) {
+  test(target + ' shows the first partial, revises one card and commits only the corrected sentence', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    const { chat, calls, previews, selections } = setup(target);
+    const first = chat.update({ id: 'a', text: '昨日', final: false }, '00:06');
+    assert.equal(previews[0].input.target, target);
+    assert.equal(previews[0].input.text, '昨日');
+    assert.equal(previews[0].input.context, undefined);
+    previews[0].input.onTranslation(early);
+    assert.equal(first.preview, early);
+    assert.equal(first.translation, undefined);
+    assert.ok(first.pending && first.provisional);
+    chat.select(first);
+    previews[0].resolve({ translation: early });
+    await Promise.resolve();
+
+    assert.equal(chat.update({ id: 'a', text: '昨日は、', final: true }), first);
+    chat.update({ id: 'b', text: '午後', final: false });
+    chat.update({ id: 'b', text: '午後から', final: false });
+    assert.equal(previews.length, 1);
+    t.mock.timers.tick(900);
+    assert.equal(previews.length, 2);
+    assert.equal(previews[1].input.text, '昨日は、午後から');
+    previews[1].input.onTranslation(mid, true);
+    previews[0].input.onTranslation('Late first stream', true);
+    assert.equal(first.preview, mid);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(selections, []);
+
+    const sentence = '昨日は、午前中に変更を追加しました。';
+    assert.equal(chat.update({ id: 'b', text: '午前中に変更を追加しました。', final: true }), first);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].input.text, sentence);
+    assert.deepEqual(calls[0].input.history, []);
+    assert.equal(first.time, '00:06');
+    assert.ok(previews[1].input.signal.aborted);
+    calls[0].input.onTranslation(corrected.slice(0, 1));
+    assert.equal(first.preview, mid);
+    calls[0].input.onTranslation(corrected, true);
+    assert.equal(first.preview, corrected);
+    previews[1].input.onTranslation('Late partial', true);
+    calls[0].resolve({ ...other, translation: corrected });
+    previews[1].resolve({ translation: 'Late result' });
+    await Promise.resolve();
+    assert.equal(first.translation, corrected);
+    assert.equal(first.preview, '');
+    assert.ok(!first.provisional && !first.pending);
+
+    chat.closeTurn();
+    const second = chat.update({ id: 'c', text: 'ミナさん、確認しましたか？', final: true });
+    assert.notEqual(second, first);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].input.history, [sentence]);
+    calls[1].resolve(addressed);
+    await Promise.resolve();
+    assert.deepEqual(selections, [second.text]);
+  });
+}
+
+test('late speaker labels move only the new speech to a separate card, and pauses close unfinished phrases', async () => {
+  const { chat, calls, previews } = setup();
+  const first = chat.update({ id: 'a', text: 'ミナさん、', speaker: 'a', final: true });
+  chat.update({ id: 'b', text: 'はい', final: false });
+  const next = chat.update({ id: 'b', text: 'はい、何でしょう', speaker: 'b', final: true });
+  assert.notEqual(first, next);
+  assert.equal(first.text, 'ミナさん、');
+  assert.equal(calls[0].input.text, first.text);
+  assert.equal(previews[1].input.text, 'はい、何でしょう');
+  assert.deepEqual(previews[1].input.history, [first.text]);
+  assert.equal(chat.closeTurn(), next);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].input.text, next.text);
+});
+
+test('discarded audio, preview errors and cancellation cannot create turns or delayed requests', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { chat, previews, calls, controller, changes } = setup();
+  chat.update({ text: '誤認識', final: false });
+  chat.update({ text: '', final: true });
+  assert.ok(previews[0].input.signal.aborted);
+  assert.equal(changes.at(-1), '');
+  chat.closeTurn();
+  const turn = chat.update({ text: '続き', final: false });
+  previews[1].reject(new Error('unavailable'));
+  await Promise.resolve();
+  assert.ok(!turn.error);
+  chat.update({ text: '続きです', final: true });
+  controller.abort();
+  chat.closeTurn();
+  t.mock.timers.tick(5000);
+  assert.equal(previews.length, 2);
+  assert.equal(calls.length, 0);
+});
+
+test('a stream of unpunctuated audio is bounded at a completed item', () => {
+  const { chat, calls } = setup();
+  const text = '長い発言'.repeat(50);
+  chat.update({ text, final: false });
+  assert.equal(calls.length, 0);
+  chat.update({ text, final: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.text, text);
 });

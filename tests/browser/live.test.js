@@ -9,16 +9,19 @@ const answer = {
   reading: 'Mina-san, chiketto no shinchoku wa dō desu ka?',
   addressed: true,
   reason: 'They called you by name.',
-  reply: { es: 'Está en revisión.', romaji: 'Rebyū chū desu.', ja: 'レビュー中です。' },
+  reply: { en: 'It’s in review.', romaji: 'Rebyū chū desu.', ja: 'レビュー中です。' },
 };
 
 // Only the service is simulated. The browser negotiates and transmits audio
 // and data over a real WebRTC connection to a second peer in the same panel.
-async function startMeeting(until, { notes, answer, source }) {
-  const probe = window.liveProbe = { commits: 0, source };
+async function startMeeting(until, {
+  notes, answer, source, target = 'en', previews, streamPrefix, reading,
+}) {
+  const probe = window.liveProbe = { commits: 0, source, answer, reading };
   const remote = probe.remote = new RTCPeerConnection({ iceServers: [] });
   remote.ondatachannel = ({ channel }) => {
     probe.channel = channel;
+    probe.send = (item_id, type, fields) => channel.send(JSON.stringify({ item_id, type, ...fields }));
     channel.onmessage = ({ data }) => {
       if (JSON.parse(data).type === 'input_audio_buffer.commit') probe.commits++;
     };
@@ -47,16 +50,27 @@ async function startMeeting(until, { notes, answer, source }) {
       }
       case 'https://api.openai.com/v1/responses': {
         probe.body = JSON.parse(body);
-        const result = probe.body.text.format.name === 'manual_translation' ?
-          { translation: 'ありがとうございます。', reading: 'Arigatō gozaimasu.' } : answer;
+        const name = probe.body.text.format.name;
+        let result = probe.answer;
+        if (name === 'manual_translation') {
+          result = { translation: 'ありがとうございます。', reading: 'Arigatō gozaimasu.' };
+        } else if (name === 'meeting_preview') {
+          probe.preview = JSON.parse(probe.body.input);
+          result = { translation: previews[probe.preview.text] };
+        } else if (name === 'reply_reading') {
+          probe.recovery = JSON.parse(probe.body.input);
+          result = { romaji: probe.reading };
+        }
         const content = [{ type: 'output_text', text: JSON.stringify(result) }];
         const response = { status: 'completed', output: [{ type: 'message', content }] };
-        if (!probe.body.stream || probe.finish) return Response.json(response);
+        if (!probe.body.stream || !streamPrefix || probe.finish || name === 'meeting_preview') {
+          return Response.json(response);
+        }
         // Hold back the completed event until the panel displays the first words.
         const stream = new ReadableStream({
           start(controller) {
             const emit = event => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
-            emit({ type: 'response.output_text.delta', delta: '{"translation":"Mina, how' });
+            emit({ type: 'response.output_text.delta', delta: '{"translation":"' + streamPrefix });
             probe.finish = () => {
               emit({ type: 'response.completed', response });
               controller.close();
@@ -79,7 +93,7 @@ async function startMeeting(until, { notes, answer, source }) {
   await until(() => !get('settings-dialog').open, 'save settings');
   get('source').value = source;
   get('source').dispatchEvent(new Event('change', { bubbles: true }));
-  get('en').click();
+  get(target).click();
   get('notes').value = notes;
   get('notes').dispatchEvent(new Event('input', { bubbles: true }));
   await until(() => !get('start').disabled, 'the selected tab to be ready');
@@ -105,22 +119,26 @@ async function transcribe(until, question) {
     return Array.from(stats.values()).some(entry =>
       entry.type === 'inbound-rtp' && entry.kind === 'audio' && entry.bytesReceived > 0);
   }, 'the remote peer to receive audio packets');
-  const send = event => probe.channel.send(JSON.stringify({ item_id: 'turn-1', ...event }));
-  send({ type: 'input_audio_buffer.committed' });
-  send({ type: 'conversation.item.input_audio_transcription.delta', delta: 'ミナさん、' });
-  await until(() => document.querySelector('#partial').textContent === 'ミナさん、', 'a partial transcript');
+  probe.send('turn-1', 'input_audio_buffer.committed');
+  probe.send('turn-1', 'conversation.item.input_audio_transcription.delta', { delta: 'ミナさん、' });
+  if (probe.source === 'meet') {
+    await until(() => document.querySelector('#turns .translation.streaming')?.innerText === 'Mina,',
+      'a translated meeting caption before the final transcript');
+  } else {
+    await until(() => document.querySelector('#partial').textContent === 'ミナさん、', 'a partial transcript');
+  }
   const partialVisible = document.querySelector('#partial').checkVisibility();
   const progressVisible = document.querySelector('#listening').checkVisibility();
-  send({ type: 'conversation.item.input_audio_transcription.completed', transcript: question });
+  probe.send('turn-1', 'conversation.item.input_audio_transcription.completed', { transcript: question });
   await until(() => document.querySelector('#turns .translation.streaming')?.innerText === 'Mina, how',
-    'an early translated caption');
+    'a streaming translation before the final response');
   const { listMeetings } = await import('./lib/history.js');
   const pendingMeetings = (await listMeetings()).length;
   const pendingReply = document.querySelector('#suggestion').checkVisibility();
   probe.finish();
   await until(() => !document.querySelector('#turns .translation.streaming'), 'the completed caption');
   return {
-    pendingMeetings, pendingReply,
+    pendingMeetings, pendingReply, preview: probe.preview,
     action: document.querySelector('#turns button').checkVisibility(),
     schema: probe.body.text.format.name,
     input: JSON.parse(probe.body.input),
@@ -148,9 +166,8 @@ async function translateWhileListening(until, question) {
   get('translate-submit').click();
   await until(() => get('translate-output').childElementCount === 2, 'the typed translation');
   const manual = JSON.parse(probe.body.input);
-  const send = event => probe.channel.send(JSON.stringify({ item_id: 'turn-2', ...event }));
-  send({ type: 'input_audio_buffer.committed' });
-  send({ type: 'conversation.item.input_audio_transcription.completed', transcript: question });
+  probe.send('turn-2', 'input_audio_buffer.committed');
+  probe.send('turn-2', 'conversation.item.input_audio_transcription.completed', { transcript: question });
   await until(() => get('turns').lastChild.querySelector('.reading').textContent, 'a new reading');
   const output = get('translate-output').innerText;
   get('translator').close();
@@ -188,7 +205,9 @@ for (const [source, url] of [
   test(`${source} streams captions over WebRTC and enforces mode-specific privacy`, { timeout: 35000 }, async t => {
     const { page, panel } = await openAudioTab(t, url);
     const meeting = source === 'meet';
-    const start = await panel(startMeeting, { notes, answer, source });
+    const start = await panel(startMeeting, {
+      notes, answer, source, previews: { 'ミナさん、': 'Mina,' }, streamPrefix: 'Mina, how',
+    });
     assert.deepEqual(start, {
       type: 'transcription', authorization: 'Bearer temporary-test-token', tracks: ['audio'],
       delay: 'low', context: meeting, keywords: meeting ? ['Mina', 'ミナ', 'ABC-123'] : [],
@@ -224,7 +243,8 @@ for (const [source, url] of [
     assert.equal(turn.store, false);
     assert.equal(turn.text, question);
     assert.equal(turn.partialVisible, false);
-    assert.equal(turn.progressVisible, true);
+    assert.equal(turn.progressVisible, !meeting);
+    assert.deepEqual(turn.preview, meeting ? { text: 'ミナさん、', history: [] } : undefined);
     assert.equal(turn.readingRequested, false);
     assert.equal(turn.reading, '');
     assert.ok(!turn.transcript.includes(question));
@@ -233,7 +253,7 @@ for (const [source, url] of [
     assert.equal(turn.language, 'en');
     assert.equal(turn.flagged, meeting);
     assert.equal(turn.action, meeting);
-    assert.deepEqual(turn.labels, meeting ? ['Spanish', 'Rōmaji', 'Japanese'] : []);
+    assert.deepEqual(turn.labels, meeting ? ['English', 'Rōmaji', 'Japanese'] : []);
     assert.deepEqual(turn.reply, meeting ? Object.values(answer.reply) : []);
 
     const format = await panel(async until => {
@@ -301,3 +321,111 @@ for (const [source, url] of [
     ]);
   });
 }
+
+test('Meet revises one Spanish caption and copies only the recovered Japanese reading', { timeout: 35000 }, async t => {
+  const { panel } = await openAudioTab(t, 'https://meet.google.com/abc-defg-hij');
+  const prefix = 'ミナさん、';
+  const draft = '昨日の昼に';
+  const correction = '昼ではなく、昨日の夜に追加しましたか？';
+  const first = {
+    translation: 'Mina, ¿lo agregaste anoche en vez de al mediodía?',
+    addressed: true,
+    reason: 'They called you by name.',
+    reply: { es: 'Anoche ya lo agregué.', romaji: 'Anoche ya lo agregue.', ja: '昨日の夜、もう追加しました。' },
+  };
+  const reading = 'Kinō no yoru, mō tsuika shimashita.';
+  await panel(startMeeting, {
+    source: 'meet', target: 'es', notes: 'I added it last night.', answer: first, reading,
+    previews: { [prefix]: 'Mina,', [prefix + draft]: 'Mina, ayer al mediodía' },
+  });
+
+  const result = await panel(async (until, { prefix, draft, correction }) => {
+    const probe = window.liveProbe;
+    const { listMeetings } = await import('./lib/history.js');
+    const turns = document.getElementById('turns');
+    const reply = document.getElementById('reply');
+    const { send } = probe;
+    const committed = 'input_audio_buffer.committed';
+    const delta = 'conversation.item.input_audio_transcription.delta';
+    const completed = 'conversation.item.input_audio_transcription.completed';
+    send('a', committed);
+    send('a', delta, { delta: prefix });
+    await until(() => turns.querySelector('.translation.streaming')?.innerText === 'Mina,', 'first Spanish preview');
+    const card = turns.firstElementChild;
+    // The first transport cut is mid-sentence. The next item revises the time.
+    send('a', completed, { transcript: prefix });
+    send('b', committed);
+    send('b', delta, { delta: draft });
+    await until(() => card.querySelector('.translation.streaming')?.innerText === 'Mina, ayer al mediodía',
+      'a cumulative translation in the original card');
+    const pending = {
+      input: probe.preview, language: card.querySelector('.translation').lang,
+      entries: turns.childElementCount, saved: (await listMeetings()).length,
+      flagged: card.querySelector('.tag').checkVisibility(), reply: reply.childElementCount,
+    };
+    send('b', completed, { transcript: correction });
+    await until(() => reply.querySelector('[data-field=romaji]'), 'the recovered reading');
+    // Intercept the browser write so the test never touches the system clipboard.
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { probe.copied = text; } },
+    });
+    reply.querySelector('[data-field=romaji] .copy').click();
+    const saved = await listMeetings();
+    return {
+      pending, sameCard: turns.firstElementChild === card, entries: turns.childElementCount,
+      text: card.querySelector('.original').textContent, translation: card.querySelector('.translation').innerText,
+      flagged: card.querySelector('.tag').innerText, recovery: probe.recovery, copied: probe.copied,
+      lines: Array.from(reply.querySelectorAll('.line'), line => [
+        line.querySelector('h3').textContent, line.querySelector('p').innerText,
+      ]),
+      saved: saved[0].turns,
+    };
+  }, { prefix, draft, correction });
+  assert.deepEqual(result.pending, {
+    input: { text: prefix + draft, history: [] }, language: 'es',
+    entries: 1, saved: 0, flagged: false, reply: 0,
+  });
+  assert.equal(result.sameCard, true);
+  assert.equal(result.entries, 1);
+  assert.equal(result.text, prefix + correction);
+  assert.equal(result.translation, first.translation);
+  assert.equal(result.flagged, 'For you?');
+  assert.deepEqual(result.recovery, { ja: first.reply.ja });
+  assert.deepEqual(result.lines, [
+    ['Spanish', first.reply.es], ['Rōmaji', reading], ['Japanese', first.reply.ja],
+  ]);
+  assert.equal(result.copied, reading);
+  assert.equal(result.saved.length, 1);
+  assert.equal(result.saved[0].text, prefix + correction);
+  assert.equal(result.saved[0].translation, first.translation);
+  assert.deepEqual(result.saved[0].reply, { ...first.reply, romaji: reading });
+
+  const followUp = 'ミナさん、確認しましたか？';
+  const next = await panel(async (until, transcript) => {
+    const probe = window.liveProbe;
+    probe.answer = {
+      translation: 'Mina, ¿lo revisaste?', addressed: true, reason: 'They called you by name.',
+      reply: { es: 'Lo revisé.', ja: '確認しました。' },
+    };
+    probe.reading = '';
+    probe.send('c', 'input_audio_buffer.committed');
+    probe.send('c', 'conversation.item.input_audio_transcription.completed', { transcript });
+    const turns = document.getElementById('turns');
+    const reply = document.getElementById('reply');
+    await until(() => reply.innerText.includes('確認しました。'), 'the next reply after a failed recovery');
+    const line = reply.querySelector('[data-field=romaji]');
+    const copy = line.querySelector('.copy');
+    const { listMeetings } = await import('./lib/history.js');
+    return {
+      count: turns.childElementCount, flagged: turns.lastChild.querySelector('.tag').checkVisibility(),
+      recovery: probe.recovery, reading: line.querySelector('p').textContent,
+      canCopy: Boolean(copy?.checkVisibility() && !copy.disabled),
+      saved: (await listMeetings())[0].turns.map(turn => turn.text),
+    };
+  }, followUp);
+  assert.deepEqual(next, {
+    count: 2, flagged: true, recovery: { ja: '確認しました。' },
+    reading: 'Reading unavailable', canCopy: false, saved: [prefix + correction, followUp],
+  });
+  await panel(stopMeeting);
+});

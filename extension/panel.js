@@ -161,18 +161,23 @@ function showPartial(text) {
 }
 
 function renderTurn(turn) {
+  if (!turn.text) {
+    turn.element?.remove();
+    showPartial('');
+    return;
+  }
   archive.track(turn);
   const follow = nearBottom();
   byId('waiting').hidden = true;
   if (!turn.element) {
     const article = byId('turn').content.firstElementChild.cloneNode(true);
     article.querySelector('time').textContent = turn.time;
-    article.querySelector('.original').textContent = turn.text;
     article.querySelector('button').onclick = () => current.chat.select(turn);
     turn.element = article;
     byId('turns').append(article);
   }
   const article = turn.element;
+  article.querySelector('.original').textContent = turn.text;
   article.querySelector('.reading').textContent = turn.reading || '';
   const tag = article.querySelector('.tag');
   tag.hidden = !turn.addressed;
@@ -341,8 +346,13 @@ async function start() {
     });
     await startTranscription({
       stream, audioContext, signal, source, apiKey: options.apiKey, keywords,
-      onPartial: showPartial,
-      onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
+      ...(video ? {
+        onPartial: showPartial,
+        onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
+      } : {
+        onItem: item => chat.update(item, elapsed(session.started ?? performance.now())),
+        onPause: chat.closeTurn,
+      }),
       onError: error => interrupt(error.message),
     });
     if (signal.aborted) return;

@@ -40,6 +40,15 @@ test('streams captions before completion without disclosing other structured fie
   assert.deepEqual(updates, ['H', 'Hi']);
 });
 
+test('reports a completed translation even when the closing quote arrives separately', async t => {
+  const send = openStream(t);
+  const updates = [];
+  const pending = requestTranslation({ ...request, onTranslation: (...args) => updates.push(args) });
+  send(delta('{"translation":"Hi') + delta('","reply":null}') + completed);
+  await pending;
+  assert.deepEqual(updates, [['Hi', false], ['Hi', true]]);
+});
+
 test('decodes split UTF-8, escapes, Unicode pairs and CRLF across network chunks', async t => {
   const updates = [];
   const messages = [

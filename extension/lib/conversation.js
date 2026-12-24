@@ -1,12 +1,31 @@
-import { interpret } from './interpret.js';
+import { interpret, interpretPreview } from './interpret.js';
+
+const endsSentence = /(?:[。！？!?]|(?<!\.)\.)[」』）”"']*$/u;
+const previewInterval = 900;
+
+function joinSpeech(prefix, text) {
+  const space = /[a-z0-9]$/i.test(prefix) && /^[a-z0-9]/i.test(text);
+  return prefix + (space ? ' ' : '') + text;
+}
 
 // Keep the transcript in speech order while translations run concurrently.
 // A late completion must never replace a newer question or a manual selection.
-export function conversation({ options, signal, onChange, onSelect, translate = interpret }) {
+export function conversation({
+  options, signal, onChange, onSelect, translate = interpret, preview = interpretPreview,
+}) {
   const video = options.source === 'video';
   const history = [];
   let sequence = 0;
   let selectedThrough = 0;
+  let draft;
+
+  function showPreview(turn, text, complete) {
+    if (!text || text === turn.preview) return;
+    // Keep the last readable line while a rephrased translation starts streaming.
+    if (turn.preview && !complete && !text.startsWith(turn.preview)) return;
+    turn.preview = text;
+    onChange(turn);
+  }
 
   async function run(turn, requested = false) {
     if (turn.pending || signal.aborted) return;
@@ -14,10 +33,9 @@ export function conversation({ options, signal, onChange, onSelect, translate = 
     if (requested) selectedThrough = order;
     const force = !video && requested && Boolean(turn.translation);
     // Stream only the caption. Replies and saved history require a valid final result.
-    const onTranslation = force ? undefined : text => {
-      if (signal.aborted || !turn.pending || text === turn.preview) return;
-      turn.preview = text;
-      onChange(turn);
+    let streaming = true;
+    const onTranslation = force ? undefined : (text, complete) => {
+      if (!signal.aborted && streaming) showPreview(turn, text, complete);
     };
     turn.pending = true;
     turn.error = '';
@@ -37,18 +55,106 @@ export function conversation({ options, signal, onChange, onSelect, translate = 
     } catch (error) {
       if (!signal.aborted) turn.error = error.message;
     } finally {
+      streaming = false;
       turn.preview = '';
       turn.pending = false;
       if (!signal.aborted) onChange(turn);
     }
   }
 
-  function add(text, time) {
-    if (signal.aborted || !text.trim()) return;
-    const turn = { text, time, history: history.slice() };
-    history.push(text);
+  function commit(turn) {
+    history.push(turn.text);
     if (history.length > (video ? 2 : 4)) history.shift();
     run(turn);
+    return turn;
+  }
+
+  function add(text, time) {
+    if (signal.aborted || !text.trim()) return;
+    return commit({ text, time, history: history.slice() });
+  }
+
+  // Start the first translation immediately. While it runs, coalesce incoming
+  // tokens into one latest snapshot instead of queuing a request for each one.
+  async function refresh(item) {
+    const { turn } = item;
+    if (item !== draft || item.active || item.timer || item.lastText === turn.text) return;
+    const wait = item.nextAt - Date.now();
+    if (wait > 0) {
+      item.timer = setTimeout(() => {
+        item.timer = null;
+        refresh(item);
+      }, wait);
+      return;
+    }
+    item.lastText = turn.text;
+    item.nextAt = Date.now() + previewInterval;
+    const controller = item.active = new AbortController();
+    const requestSignal = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(4000)]);
+    const onTranslation = (text, complete) => {
+      if (item === draft && item.active === controller && !requestSignal.aborted) {
+        showPreview(turn, text, complete);
+      }
+    };
+    try {
+      const result = await preview({
+        apiKey: options.apiKey, target: options.target, text: turn.text, history: turn.history,
+        signal: requestSignal, onTranslation,
+      });
+      onTranslation(result.translation, true);
+    } catch {
+      // A failed preview is disposable. The full turn still gets its normal retry UI.
+    } finally {
+      item.active = null;
+      if (draft === item) refresh(item);
+    }
+  }
+
+  function cancelDraft() {
+    if (!draft) return;
+    clearTimeout(draft.timer);
+    draft.active?.abort();
+    draft = undefined;
+  }
+  signal.addEventListener('abort', cancelDraft, { once: true });
+
+  function closeTurn() {
+    if (!draft || !draft.prefix || signal.aborted) return;
+    const { turn, prefix } = draft;
+    cancelDraft();
+    if (turn.text !== prefix) turn.preview = '';
+    turn.text = prefix;
+    turn.pending = turn.provisional = false;
+    return commit(turn);
+  }
+
+  // The transcriber delivers ordered snapshots. Only completed audio items
+  // become part of the prefix. A corrected final replaces its entire partial.
+  function update({ text, final, speaker }, time) {
+    if (video || signal.aborted) return;
+    if (!text && !final) return;
+    if (draft?.prefix && speaker && draft.speaker && speaker !== draft.speaker) closeTurn();
+    if (!draft) {
+      if (!text) return;
+      const turn = { time, history: history.slice(), provisional: true, pending: true };
+      draft = { turn, prefix: '', nextAt: 0 };
+    }
+    const { turn, prefix } = draft;
+    if (speaker) draft.speaker = speaker;
+    turn.text = joinSpeech(prefix, text);
+    if (!turn.text) {
+      cancelDraft();
+      onChange(turn);
+      return;
+    }
+    if (final) {
+      draft.prefix = turn.text;
+      // Short pauses and continuous-audio commits are transport boundaries.
+      // Close on a sentence, sustained silence, a new speaker, or a long run-on.
+      if (endsSentence.test(turn.text) || turn.text.length >= 200) return closeTurn();
+    }
+    onChange(turn);
+    refresh(draft);
     return turn;
   }
 
@@ -67,5 +173,5 @@ export function conversation({ options, signal, onChange, onSelect, translate = 
     }
   }
 
-  return { add, select, dismiss };
+  return { add, update, closeTurn, select, dismiss };
 }

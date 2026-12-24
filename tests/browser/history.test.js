@@ -127,6 +127,8 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   assert.match(await reopened.innerText('#history-turns'), /How is testing going/);
   await reopened.click('#history-turns details summary');
   assert.match(await reopened.innerText('#history-turns'), /Owarimashita/);
+  // Older versions stored Spanish replies even if the meeting target was English.
+  assert.equal(await reopened.innerText('#history-turns [data-field=es] p'), 'Ya terminé.');
   assert.doesNotMatch(await reopened.innerText('#history-turns'), /終わりました|テスト/);
   await reopened.click('#history .close');
   await reopened.click('#settings');

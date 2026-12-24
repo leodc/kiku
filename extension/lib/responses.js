@@ -6,7 +6,7 @@ function apiError(status) {
   return 'OpenAI rejected the translation request. Check your settings.';
 }
 
-// Both live schemas put translation first. Decode only that JSON string. A
+// Live schemas put translation first. Decode only that JSON string. A
 // trailing escape or half of a surrogate pair must wait for the next delta.
 function captionPreview(onTranslation) {
   let prefix = '';
@@ -28,9 +28,11 @@ function captionPreview(onTranslation) {
     } catch {
       return;
     }
-    if (text && text !== last) {
+    // A closing quote may arrive on its own. Let the card replace its
+    // previous wording as soon as the new translation field is complete.
+    if (text && (text !== last || finished)) {
       last = text;
-      onTranslation(text);
+      onTranslation(text, finished);
     }
   };
 }

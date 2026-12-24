@@ -166,8 +166,8 @@ export function meetingHistory({ settings, appendLine, toast }) {
   }
 
   function track(turn) {
-    if (!recording) return;
-    if (!turn.element) recording.turns.push(turn);
+    if (!recording || turn.provisional) return;
+    if (!recording.turns.includes(turn)) recording.turns.push(turn);
     if (turn.pending || !turn.translation) return;
     // saveMeeting immediately snapshots just the completed text fields and
     // serializes writes. Closing the panel retains previously completed turns.
