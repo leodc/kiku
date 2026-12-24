@@ -85,7 +85,9 @@ export function meetingHistory({ settings, appendLine, toast }) {
       if (turn.reply) {
         const details = element('details');
         details.append(element('summary', 'Suggested reply'));
-        for (const field of settings.romajiOnly ? ['es', 'romaji'] : ['es', 'romaji', 'ja']) {
+        const fields = [turn.reply.en ? 'en' : 'es', 'romaji'];
+        if (!settings.romajiOnly) fields.push('ja');
+        for (const field of fields) {
           appendLine(details, field, turn.reply[field]);
         }
         row.append(details);

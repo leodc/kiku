@@ -102,6 +102,22 @@ test('only completed Meet turns and explicitly selected fields enter a snapshot'
   assert.equal(meeting({ turns: [{ ...turn, text: 'sk-fake-api-key-for-tests' }] }).turns[0].text, '[redacted]');
 });
 
+test('history preserves the reply language and never restores an imitation reading or a draft', () => {
+  const ja = '昨日の夜、もう追加しました。';
+  const en = 'I already added it last night.';
+  const es = 'Anoche ya lo agregué.';
+  const reply = { en, ja, romaji: 'Kinō no yoru, mō tsuika shimashita.' };
+  const record = meeting({ turns: [
+    { ...turn, provisional: true },
+    { ...turn, reply },
+    { ...turn, reply: { es, ja, romaji: 'Anoche ya lo agregue.' } },
+    { ...turn, reply: { en, ja } },
+  ] });
+  assert.deepEqual(record.turns.map(t => t.reply), [
+    reply, { es, ja, romaji: '' }, { en, ja, romaji: '' },
+  ]);
+});
+
 test('saving requires explicit opt-in and never writes a plaintext fallback', async () => {
   const data = storage();
   const record = meeting();

@@ -203,6 +203,13 @@ function appendLine(container, field, value) {
   const line = byId('line').content.firstElementChild.cloneNode(true);
   line.dataset.field = field;
   line.querySelector('h3').textContent = label;
+  if (field === 'romaji' && !value) {
+    line.querySelector('p').textContent = 'Reading unavailable';
+    line.querySelector('p').lang = 'en';
+    line.querySelector('button').remove();
+    container.append(line);
+    return;
+  }
   line.querySelector('p').textContent = value;
   line.querySelector('p').lang = lang;
   const button = line.querySelector('button');
@@ -233,7 +240,7 @@ function selectTurn(turn) {
   byId('reply').replaceChildren();
   if (!turn) return;
   turn.element.classList.add('selected');
-  for (const field of ['es', 'romaji', 'ja']) {
+  for (const field of [target, 'romaji', 'ja']) {
     appendLine(byId('reply'), field, turn.reply[field]);
   }
   suggestion.scrollTop = 0;

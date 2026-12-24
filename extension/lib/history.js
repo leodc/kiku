@@ -1,3 +1,4 @@
+import { replyReading } from './interpret.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
 const prefix = 'meeting:';
@@ -13,16 +14,19 @@ const clean = value => typeof value === 'string' ? value.trim().replace(/\bsk-[\
 // Copy only completed turns. A live turn can contain DOM nodes, internal history,
 // and errors. A session also contains notes and a credential.
 function snapshot(turn) {
-  if (!turn) return null;
+  if (!turn || turn.provisional) return null;
   const text = clean(turn.text);
   const translation = clean(turn.translation);
   if (!text || !translation) return null;
-  const { es, romaji, ja } = turn.reply ?? {};
-  const reply = { es: clean(es), romaji: clean(romaji), ja: clean(ja) };
+  // Earlier versions saved Spanish meanings even in English meetings.
+  const language = clean(turn.reply?.en) ? 'en' : 'es';
+  const meaning = clean(turn.reply?.[language]);
+  const ja = clean(turn.reply?.ja);
+  const romaji = replyReading(clean(turn.reply?.romaji), meaning);
   return {
     time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
     text, translation, reading: clean(turn.reading), addressed: turn.addressed === true,
-    reply: reply.es && reply.romaji && reply.ja ? reply : null,
+    reply: ja && meaning ? { [language]: meaning, ja, romaji } : null,
   };
 }
 

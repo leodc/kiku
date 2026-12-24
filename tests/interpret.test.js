@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { interpret } from '../extension/lib/interpret.js';
+import { interpret, interpretPreview, replyReading } from '../extension/lib/interpret.js';
 
 const request = {
   apiKey: 'mock-api-key',
@@ -71,7 +71,10 @@ test('omits rōmaji for incoming speech by default while requesting it for repli
   assert.ok(!Object.hasOwn(properties, 'reading'));
   assert.ok(!required.includes('reading'));
   assert.doesNotMatch(body.instructions, /reading field/);
-  assert.ok(properties.reply.anyOf[0].required.includes('romaji'));
+  const schema = properties.reply.anyOf[0];
+  assert.deepEqual(Object.keys(schema.properties), ['ja', 'romaji', 'es']);
+  assert.deepEqual(schema.required, ['ja', 'romaji', 'es']);
+  assert.match(body.instructions, /exact reply\.ja into reply\.romaji using Hepburn/);
 });
 
 test('keeps the translation and reply if the reading is missing or contains Japanese characters', async t => {
@@ -91,13 +94,116 @@ test('skips automatic replies when the question is for someone else or the user 
 });
 
 test('keeps all three reply fields for a manual request in English mode without flagging the user', async t => {
-  const manual = { ...turn, reading: '', translation: 'How is the ticket going?', addressed: false, reason: '' };
+  const manual = {
+    ...turn, reading: '', translation: 'How is the ticket going?', addressed: false, reason: '',
+    reply: { ja: reply.ja, romaji: reply.romaji, en: 'It is under review.' },
+  };
   const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor(manual));
   assert.deepEqual(await interpret({ ...request, target: 'en', force: true }), manual);
   const body = JSON.parse(fetch.mock.calls[0].arguments[1].body);
   assert.match(body.instructions, /into English/);
-  assert.match(body.instructions, /Spanish \(es\)/);
-  assert.deepEqual(body.text.format.schema.properties.reply.required, ['es', 'romaji', 'ja']);
+  assert.match(body.instructions, /reply\.ja into English in reply\.en/);
+  assert.deepEqual(body.text.format.schema.properties.reply.required, ['ja', 'romaji', 'en']);
+});
+
+const answer = {
+  ja: '昨日の夜、もう追加しました。',
+  romaji: 'Kinō no yoru, mō tsuika shimashita.',
+  es: 'Anoche ya lo agregué.',
+};
+
+test('recovers a copy of the meaning from the exact Japanese reply alone', async t => {
+  const bad = { ...turn, reply: { ...answer, romaji: 'Anoche ya lo agregue.' } };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ romaji: answer.romaji }));
+  fetch.mock.mockImplementationOnce(async () => responseFor(bad));
+  const result = await interpret({ ...request, includeReading: true, onTranslation: assert.fail });
+  assert.deepEqual(result, { ...turn, reply: answer });
+  assert.equal(fetch.mock.callCount(), 2);
+  const body = JSON.parse(fetch.mock.calls[1].arguments[1].body);
+  assert.deepEqual(JSON.parse(body.input), { ja: answer.ja });
+  assert.equal(body.store, false);
+  assert.ok(!body.stream);
+  assert.match(body.instructions, /exact Japanese.*Hepburn/);
+  assert.equal(body.text.format.name, 'reply_reading');
+  assert.deepEqual(body.text.format.schema.required, ['romaji']);
+});
+
+test('recovers absent or non-Latin readings and copied English without changing For you?', async t => {
+  const english = { ja: answer.ja, en: 'I already added it last night.', romaji: answer.romaji };
+  const expected = { ...turn, translation: 'Did you add it?', reading: '', reply: english };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ romaji: answer.romaji }));
+  for (const romaji of [undefined, null, ' ', answer.ja, 'Mō 追加', 'I ALREADY added it last night!']) {
+    fetch.mock.mockImplementationOnce(async () => responseFor({ ...expected, reply: { ...english, romaji } }));
+    assert.deepEqual(await interpret({ ...request, target: 'en' }), expected);
+  }
+  assert.equal(fetch.mock.callCount(), 12);
+});
+
+test('keeps the translation, address and reply after one failed or invalid reading retry', async t => {
+  const expected = { ...turn, reply: { ...answer, romaji: '' } };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected extra request'));
+  for (const recovery of [
+    () => responseFor({ romaji: '  ANOCHE, ya lo agReGuE! ' }),
+    () => responseFor({ romaji: '昨日の夜' }),
+    () => responseFor({}),
+    () => Response.json({ status: 'incomplete' }),
+    () => new Response('private', { status: 429 }),
+  ]) {
+    const before = fetch.mock.callCount();
+    fetch.mock.mockImplementationOnce(async () => responseFor(expected));
+    fetch.mock.mockImplementationOnce(recovery, before + 1);
+    assert.deepEqual(await interpret({ ...request, includeReading: true }), expected);
+    assert.equal(fetch.mock.callCount(), before + 2);
+  }
+});
+
+test('cancels an in-flight reading retry when the meeting ends', { timeout: 2000 }, async t => {
+  const controller = new AbortController();
+  const retry = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, 'fetch', (_, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    retry.resolve();
+  }));
+  fetch.mock.mockImplementationOnce(async () => responseFor({ ...turn, reply: { ...reply, romaji: '' } }));
+  const pending = interpret({ ...request, signal: controller.signal });
+  await retry.promise;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('filters copied readings in old replies without changing actual rōmaji', () => {
+  assert.equal(replyReading('Anoche ya lo agregue!', answer.es.normalize('NFD')), '');
+  assert.equal(replyReading('  ' + answer.romaji + '  ', answer.es), answer.romaji);
+  assert.equal(replyReading('ABC-123 wa kanryō desu.', 'ABC-123 is done.'), 'ABC-123 wa kanryō desu.');
+  assert.equal(replyReading(' … ', answer.es), '');
+});
+
+test('streams only the accumulated meeting translation in both languages without sending profile or notes', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected extra request'));
+  for (const [target, translation] of [['es', 'Ayer por la tarde'], ['en', 'Yesterday afternoon']]) {
+    const text = '昨日の午後';
+    const events = [
+      { type: 'response.output_text.delta', delta: JSON.stringify({ translation }) },
+      { type: 'response.completed', response: await responseFor({ ...turn, translation }).json() },
+    ];
+    const stream = events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('');
+    fetch.mock.mockImplementationOnce(async () => new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const updates = [];
+    const result = await interpretPreview({
+      ...request, target, text, includeReading: true, force: true, onTranslation: value => updates.push(value),
+    });
+    assert.deepEqual(result, { translation });
+    assert.deepEqual(updates, [translation]);
+    const body = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+    assert.deepEqual(JSON.parse(body.input), { history: request.history.slice(-4), text });
+    assert.equal(body.stream, true);
+    assert.equal(body.store, false);
+    assert.equal(body.text.format.name, 'meeting_preview');
+    assert.deepEqual(Object.keys(body.text.format.schema.properties), ['translation']);
+    assert.match(body.instructions, target === 'en' ? /English/ : /Spanish/);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('handles refusals, incomplete replies and malformed responses without exposing private data', async t => {
