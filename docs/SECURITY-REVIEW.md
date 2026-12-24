@@ -22,10 +22,14 @@ The review covered the 0.7.0 extension and the local 0.7.1 changes, including th
 | High | A stale tab selection or a non-room Meet page could pass initial setup. | Require a room code, recheck the tab and media identity before WebRTC and stop when access is lost. This does not establish that participants consented. | [Capture](../tests/capture.test.js) and [browser capture](../tests/browser/capture.test.js) |
 | Medium | The optional scheduled updater accepted changes to browser capabilities without manual review. ZIP output paths could follow local links. | Check the complete reviewed manifest. Reject linked destinations and replace outputs via private staging. A previously installed scheduler requires a [separate upgrade](RELEASING.md#upgrade-an-existing-scheduler). | [macOS updater](../tests/mac-update.test.js) and [packaging](../tests/release.test.js) |
 
+## Changes since the review
+
+Version 0.9.0 adds `scripting` for the [Meet speaker observer](ARCHITECTURE.md#speaker-labels-in-meet). It uses the existing temporary tab grant. Page indicators and titles are untrusted. Labels are hints for the reader and do not authorize actions. See the current [privacy boundaries](../SECURITY.md) and [updater instructions](RELEASING.md#upgrade-an-existing-scheduler).
+
 ## Boundaries that still matter
 
 - The [Chrome storage model](https://developer.chrome.com/docs/extensions/reference/api/storage) separates extension data from web pages. Authenticated encryption protects stored values in isolation. The non-extractable encryption key lives in the same Chrome profile. It cannot prevent a compromised extension from using the vault. The configured API key necessarily exists in memory during use.
-- The panel loads bundled scripts only, uses text nodes for model output, forbids frames and requires Trusted Types for script sinks. The worker accepts window-scoped draft writes from the bundled panel. No new Chrome permissions or third-party endpoints were added.
+- The panel loads bundled scripts only, uses text nodes for model output, forbids frames and requires Trusted Types for script sinks. The worker accepts window-scoped draft writes from the bundled panel. The 0.7.1 review found no new Chrome permissions or third-party endpoints for that version.
 - Audio from the entire selected tab still goes to OpenAI. The text filter cannot prevent disclosure through speech, screen sharing, a clipboard, arbitrary secret formats or confidential facts in notes. Treat all model responses as suggestions and review before copying or speaking. See [data flows and retention](../SECURITY.md).
 - A checksum detects a damaged file. A publisher who can replace both the ZIP and checksum or publish new code with the same permissions can still change behavior. Review the publisher and update source.
 - A local pattern scan of the reachable public Git history, working files and generated package found only synthetic test placeholders. The npm advisory check reported no known vulnerabilities in the locked development dependencies. Neither result establishes that a private key has never been exposed.

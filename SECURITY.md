@@ -14,8 +14,9 @@ See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks an
 ## Browser access
 
 - [`activeTab`](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) and [`tabCapture`](https://developer.chrome.com/docs/extensions/reference/api/tabCapture) let Kiku check a tab’s address after a toolbar click and capture audio when you click **Start listening** or **Start translating**. Video checks tab access during setup without starting capture. Meeting requires a Google Meet room code in the URL. After acquiring audio, Kiku checks the active tab, page and access again before connecting to OpenAI. Video accepts eligible HTTPS pages outside Meet. Protected playback can restrict audio capture. The `sidePanel` permission provides the interface.
+- [`scripting`](https://developer.chrome.com/docs/extensions/reference/api/scripting) lets Kiku run a bundled, read-only observer in an isolated world after the Meeting capture passes the second check. It uses the temporary tab grant and checks the Meet origin and room again in the top frame. The panel opens a port to that exact document. Video never starts this observer.
 - `storage` keeps session data and local preferences in this profile. The extension disables [Incognito access](https://developer.chrome.com/docs/extensions/reference/manifest/incognito) because regular and private windows share local extension storage. Text fields request that the browser disable spell checking and form autocomplete.
-- Kiku requests host access only to `https://api.openai.com/*`. It injects no content scripts, loads no remote code and includes no analytics. The extension does not contact GitHub to install updates.
+- Kiku requests host access only to `https://api.openai.com/*`. It has no always-on content scripts, remote code or analytics. The extension does not contact GitHub to install updates.
 
 ## What Kiku processes
 
@@ -25,6 +26,8 @@ See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks an
 | Profile and display preferences | Kiku saves encrypted default names and aliases, display preferences and the history setting in [`chrome.storage.local`](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas). They persist in this Chrome profile across restarts. |
 | Tab address | Kiku checks the selected tab’s URL in memory to validate the source and stop capture on navigation. It sends no URL to OpenAI and keeps no browsing log. |
 | Drafts | Meeting keeps an encrypted draft per window in session memory. Closing the window removes its draft. Video has no draft and excludes the saved name, aliases and meeting notes. |
+| Meet indicators | The observer uses participant IDs and speaking indicators in memory. It sends only an integer or an unknown result to the panel. Kiku does not collect participant display names for this feature or build voice profiles. The mapping ends when capture stops or the page disconnects. |
+| Meeting title | Kiku reads the authorized Meet tab title and filters room codes, links and recognizable credentials. A title can still contain private information. Kiku keeps titles and speaker metadata out of API requests. |
 | Audio | Kiku streams tab audio to OpenAI over WebRTC. Only Meeting may send aliases and ticket IDs as transcription hints. Kiku does not save an audio file. |
 | Meeting translations and replies | Preview requests send the current transcript and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
 | Video translations | Kiku sends the current transcript and up to two preceding segments from this video session for continuity. Video skips question detection, suggestions and saved meeting history. |
@@ -39,7 +42,7 @@ Kiku sets `store: false` on Responses API requests. OpenAI may retain data in ab
 
 ## Saved meetings and deletion
 
-**Save meeting history** is off by default. Set it before starting a Google Meet session. History includes original transcripts, detected languages, translations, available readings, question indicators, suggested replies, the target language and timestamps. Names and details from your notes can appear in those texts. The archive excludes the notes and alias fields, API credentials, audio, tab URLs, video sessions and typed translation sessions.
+**Save meeting history** is off by default. Set it before starting a Google Meet session. History includes available meeting titles and per-call speaker numbers, original transcripts, detected languages, translations, available readings, question indicators, suggested replies, the target language and timestamps. Names and details from your notes can appear in those texts. The archive excludes the notes and alias fields, API credentials, audio, tab URLs, video sessions and typed translation sessions.
 
 Kiku encrypts saved names, aliases and meeting contents using AES-GCM. IndexedDB holds the non-extractable key in the same Chrome profile. Local record identifiers, start times, display preferences and the history setting remain readable. Anyone who can use that unlocked profile can read the saved conversations in Kiku.
 

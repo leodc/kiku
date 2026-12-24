@@ -60,6 +60,10 @@
     </ul>
     <p>Both modes process transcripts even when you hide the original text in the panel. These requests use HTTPS and encrypted WebRTC. They go directly to OpenAI. Kiku has no intermediary server and sends no copies to its developer. Kiku requests that OpenAI skip saving Responses API results by setting <code>store</code> to <code>false</code>. OpenAI may retain data for abuse monitoring under its <a href="https://developers.openai.com/api/docs/guides/your-data">API data controls</a>. Deleting data in Chrome does not remove data already sent to OpenAI.</p>
 
+    <h2>Who is speaking in Meet</h2>
+    <p>After you start listening, Kiku uses Chrome’s <code>scripting</code> permission with temporary access to the Meet tab. An isolated script checks visible speaking indicators and assigns a number to each participant ID it detects. The ID mapping stays in that tab until the session ends. Kiku assigns colors locally, without collecting a voice profile or participant names. Overlapping speech and hidden indicators can make labels inaccurate or unavailable.</p>
+    <p>Kiku uses the meeting title when available from the tab. Titles can contain private information. Kiku does not send titles or speaker labels to OpenAI. This feature runs only in Meeting.</p>
+
     <h2>What stays in this Chrome profile</h2>
     <p>Kiku runs in regular Chrome windows only. Text fields request that the browser disable spelling checks and form autocomplete.</p>
     <ul>
@@ -71,7 +75,7 @@
     </ul>
 
     <h2>Optional meeting history</h2>
-    <p>When you enable <strong>Save meeting history</strong> in Settings, Kiku saves translated Google Meet conversations locally. Records include times, the target language, original transcripts, detected languages, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
+    <p>When you enable <strong>Save meeting history</strong> in Settings, Kiku saves translated Google Meet conversations locally. Records include available meeting titles, speaker numbers, times, the target language, original transcripts, detected languages, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
     <p>Kiku keeps up to 20 recent meetings within a 5 MiB history limit. It drops the earliest turns of a meeting that exceeds 2 MiB before encryption. Kiku removes meetings at least 30 days old when it next checks history. Older records may remain on disk while the extension is idle.</p>
     <p>Kiku encrypts saved names, aliases and meeting contents with AES-GCM. The browser keeps a non-exportable encryption key in the same profile. History identifiers, start times and display preferences remain readable locally. Anyone using the unlocked Chrome profile can open Kiku and read saved meetings. Keep access to your browser private.</p>
 

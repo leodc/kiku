@@ -11,6 +11,14 @@ In Video setup, the panel checks the active tab in its own window when the mode,
 3. [Conversation history](../extension/lib/conversation.js) includes up to four preceding turns from the current meeting or two preceding segments from the current video session. Translations can run in parallel. A late reply stays attached to its turn without displacing a more recent selection.
 4. [Interpretation](../extension/lib/interpret.js) uses the Responses API with `gpt-5.4-mini`. Both modes stream the translation first. The same final request asks for a language code for the current utterance. Kiku labels mixed speech with `mul` and omits uncertain labels. If the source matches the target, the redacted transcript becomes the caption. The optional rōmaji field covers only Japanese speech. In Meeting, the [structured output](https://developers.openai.com/api/docs/guides/structured-outputs) also indicates whether the speaker expects the user to respond and can include a suggested reply. The model considers the conversation, the user’s aliases and the responsibilities in their notes. **Suggest** requests a reply even when Kiku detects no direct question. Video excludes meeting notes, saved names, transcription hints from the profile, question detection and suggestions.
 
+## Speaker labels in Meet
+
+After capture passes its second tab check, [the observer](../extension/lib/meet-speakers.js) starts independently of WebRTC. It runs only in the top frame of the matching Meet room in Chrome’s isolated world. The panel connects to the verified document ID using a random port name. The script accepts the bundled panel only. Each number maps to a Meet participant ID for that capture. The panel receives a number or an unknown result and derives the color from the number. Stop, disconnection or navigation ends the mapping.
+
+The observer checks visible tiles for speaking attributes or animated audio bars. It groups duplicate indicators by ID. It ignores ambiguous signals, drops stale readings and never infers a speaker from tile order or focus. These signals depend on Meet’s interface and can change. The tab title comes separately from the capture checks, including later title updates for the same room. Only the first usable title is kept.
+
+The detector samples the active number on voiced frames. A supported change can end a buffer early. A number needs at least two thirds of voiced samples to label that buffer. The committed audio carries its result through delayed or reordered transcripts, and conflicting evidence on a combined card clears its number. Provider segment labels can separate turns without exposing raw IDs. Neither the tab title nor speaker metadata enters the text context for OpenAI.
+
 ## Caption timing
 
 In Meeting, the first transcription delta starts a translation-only request. Subsequent previews use the latest accumulated transcript with up to four preceding turns. They exclude notes and aliases. Kiku starts at most one preview every 900 ms on the same card and keeps only one in flight. The panel [streams the translation](https://developers.openai.com/api/docs/guides/streaming-responses) and keeps the last readable line while revised wording arrives.
@@ -48,7 +56,7 @@ Switching tabs leaves capture on the original tab. Closing, replacing or reloadi
 
 The [profile vault](../extension/lib/vault.js) uses Web Crypto AES-256-GCM with a fresh IV and a storage label bound to each encrypted value. IndexedDB holds a non-extractable key for this extension profile. The record ID and start time remain available for indexing and expiry. Web Locks coordinate writes across windows. The archive keeps the newest turns within 2 MiB per plaintext record and the newest 20 meetings within 5 MiB of stored records. Cleanup prunes meetings aged 30 days or more when the archive is checked.
 
-History search runs locally across the saved transcripts, translations, readings and replies. Review uses the current display preferences. Turning off saving leaves existing records available until deletion or expiry. Deleting a meeting in another panel also stops tracking that record.
+The encrypted record holds the optional meeting title and per-turn speaker numbers. Older records open without these fields. History search runs locally across the saved titles, transcripts, translations, readings and replies. Review uses the current display preferences. Turning off saving leaves existing records available until deletion or expiry. Deleting a meeting in another panel also stops tracking that record.
 
 ## Local updates
 

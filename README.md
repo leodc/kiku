@@ -4,7 +4,7 @@ Read live captions in Spanish or English in Chrome’s side panel. Choose **Meet
 
 | Mode | What you see | What Kiku uses |
 | --- | --- | --- |
-| [Meeting](#your-first-meeting) | Live translations and Japanese replies with rōmaji and the meaning in Spanish or English | Google Meet audio, your aliases and meeting notes. Saving meeting history is optional. |
+| [Meeting](#your-first-meeting) | Live translations and Japanese replies with rōmaji and the meaning in Spanish or English | Google Meet audio and speaking indicators, your aliases and meeting notes. Saving meeting history is optional. |
 | [Video](#watch-a-video) | Live translations without reply suggestions | Video tab audio. Your name, meeting notes and saved history stay out of video requests. |
 
 [Install Kiku](#local-installation) · [Meeting history](#meeting-history) · [Translate a phrase](#translate-your-own-text) · [Update Kiku](#install-and-update-on-two-profiles)
@@ -27,6 +27,10 @@ Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI 
 3. Look for a cursor beside the first translated words. Kiku updates the same card as the speaker continues or corrects a detail. A sentence ending, sustained pause or change of speaker can start a new card. Only completed turns enter saved history.
 4. When someone asks you a question, look for **For you?** and a suggested reply based on your notes. You decide what to say.
 5. Click **Stop** when you finish. You can review the conversation until you click **Back to setup** or close the panel. Closing the panel also stops capture.
+
+**Speaker 1**, **Speaker 2** and the other colored labels follow the speaking indicators visible in Meet. The label beside the audio meter shows who appears to be speaking now. Each caption keeps the label from its audio, even if another person starts speaking before the translation arrives. A useful Meet tab title replaces **Conversation**.
+
+Numbers start over each time you start listening. Moving a tile preserves its number. Reconnecting with a new Meet participant ID can give someone another number. If speakers overlap or the signal is unclear, a caption can have no label or an incorrect one. Try opening Meet’s **People** panel if labels are missing. [Check speaker labels in a short call](docs/TESTING.md#check-meet-speaker-labels).
 
 Live previews can increase API usage. They include the current speech and up to four earlier turns. Kiku adds your aliases and notes for the final interpretation. See [how to check corrections and replies](docs/TESTING.md#check-meeting-replies).
 
@@ -51,7 +55,7 @@ A small label beside the timestamp identifies the language of each completed cap
 
 [Check language switching in a short Meet call](docs/TESTING.md#check-language-switching).
 
-<img src="docs/switching.png" width="340" alt="Japanese and English speech in one meeting with Spanish captions and a Japanese suggested reply">
+<img src="docs/switching.png" width="340" alt="Three numbered speakers switching between Japanese and English, with Spanish captions and a Japanese suggested reply">
 
 ## Translation speed
 
@@ -85,8 +89,8 @@ Conversation and reply settings work independently. You can change them during a
 
 In **Settings**, turn on **Save meeting history** and click **Save changes** before starting a Google Meet call. This is off by default. Ask participants for permission before saving their conversation.
 
-- Open **History** to search transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
-- Kiku saves completed translations as they arrive, including the original transcript, detected languages, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
+- Open **History** to search meeting titles, transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
+- Kiku saves completed translations as they arrive, including the available meeting title, speaker numbers, original transcript, detected languages, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
 - This Chrome profile keeps up to 20 meetings within 5 MiB. Kiku removes entries older than 30 days on the next history check. Very long meetings keep the most recent messages. Contents and default aliases are encrypted locally. Anyone using this unlocked Chrome profile can still read them.
 - Turn saving off to stop future saves. Select **Delete** inside a meeting, or **Clear history** in the list, to remove existing records. Both require confirmation.
 
@@ -126,7 +130,7 @@ Kiku looks for your aliases, responsibilities, and clues in up to four previous 
 
 ## Privacy and cost
 
-Kiku captures audio from the authorized tab only. It never activates your microphone or camera. Both modes send audio and transcripts to OpenAI. Only Meeting includes your aliases and notes. Kiku stores your profile in this browser. Stopping a session or closing the panel leaves the key available. To remove the key, saved meetings, settings and drafts across all Kiku windows in this profile, select **? → Clear my data**. This also stops live sessions in those windows.
+Kiku captures audio from the authorized tab only. It never activates your microphone or camera. Both modes send audio and transcripts to OpenAI. Only Meeting includes your aliases and notes. After you start listening in Meet, Kiku uses the `scripting` permission with temporary access to the selected tab to read speaking indicators. The speaker map stays in the tab. Kiku keeps titles and speaker labels local. Kiku stores your profile in this browser. Stopping a session or closing the panel leaves the key available. To remove the key, saved meetings, settings and drafts across all Kiku windows in this profile, select **? → Clear my data**. This also stops live sessions in those windows.
 
 Read [Security and privacy](SECURITY.md) and check [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) before using live features.
 

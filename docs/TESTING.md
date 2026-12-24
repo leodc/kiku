@@ -76,6 +76,15 @@ With permission, start one Meet session using **Spanish**, the alias `Mina, ミ�
 
 If saving was enabled with consent, check **History** for **Mixed → ES**. Repeat with English selected and confirm that English speech appears once while Japanese speech gets English captions.
 
+## Check Meet speaker labels
+
+1. With consent, start a named Google Meet call with two other participants. Enable **Save meeting history** before listening if you have permission to keep the transcript. Keep the other participants visible. Try opening Meet’s **People** panel if no activity indicators appear.
+2. Have the two remote participants alternate full sentences in the order A, B, A. Change the tile layout between turns. Watch the label beside the audio meter and check that A’s two cards have the same number and color. B should have a distinct label. A delayed translation should keep its original speaker.
+3. Try overlapping speech. Ambiguous indicators should leave a card unlabeled. Translation should continue even if indicators disappear. Check **For you?** with a direct question.
+4. Stop, go back to setup and open **History**. If Chrome exposed a readable meeting title, search for it. Otherwise open the meeting by date. Check that each number and color matches the live card. A new listening session starts fresh. Video should have no speaker labels.
+
+The [observer tests](../tests/browser/speakers.test.js) and [live flow tests](../tests/browser/live.test.js) use synthetic Meet pages. They exercise the extension in Chromium without contacting Meet or OpenAI. A live check is still needed when Meet changes its interface.
+
 ## Check Meeting replies
 
 The [live integration tests](../tests/browser/live.test.js) exercise the Meeting flow with simulated speech and model responses. To check it during an authorized Google Meet call, follow [Your first meeting](../README.md#your-first-meeting).

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Meeting assigns a number and color to each detected speaker. The audio meter shows current activity and translated cards keep their speaker when results arrive late. Availability depends on visible Meet indicators.
+- Kiku shows the meeting title when available. Optional encrypted history keeps the title and speaker labels. Search by title or open older meetings as before.
+- The Meet observer uses Chrome’s `scripting` permission with temporary tab access. Video is unchanged. Users of the scheduled macOS updater need to [upgrade the local script](docs/RELEASING.md#upgrade-an-existing-scheduler).
+
 ## 0.8.0
 
 - Meeting and Video now detect the spoken language for each caption. Speakers can switch languages while you keep reading in Spanish or English. Mixed speech is marked **MIX**.
