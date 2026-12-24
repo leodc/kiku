@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="How Kiku handles tab audio, translations, optional meeting history and your OpenAI API key in Chrome.">
+  <meta name="description" content="How Kiku handles audio, typed text and meeting data when you choose OpenAI or processing on your Mac.">
   <title>Privacy and data handling · Kiku</title>
   <style>
     :root { background: #fffcf6; color: #19263b; font: 1rem/1.65 system-ui, sans-serif; }
@@ -40,56 +40,64 @@
       </svg>
       Kiku
     </strong>
-    <span>Updated <time datetime="2026-12-24">December 24, 2026</time></span>
+    <span>Updated <time datetime="2026-12-25">December 25, 2026</time></span>
   </header>
   <main>
     <h1>Privacy and data handling</h1>
-    <p class="summary">Kiku detects the language of speech in Google Meet and web videos and shows captions in Spanish or English. It sends audio and text directly to OpenAI using your API key. You can save your API key and meeting history separately in Chrome. Both options are off by default.</p>
+    <p class="summary">Check <strong>Processing</strong> before listening or translating text. Kiku 0.10.0 starts with <strong>OpenAI · Cloud</strong>, which sends audio and text to OpenAI. Choose <strong>Local · Mac</strong> to process them on your Mac using installed Apple models.</p>
+    <p>The choice covers Google Meet, video captions and typed translations in this panel. New panels in the same Chrome profile remember your choice. Other open panels keep their own settings. To switch, end the live session and return to setup. Switching cancels any pending typed translation and clears its input and result.</p>
 
     <h2>When you start listening</h2>
-    <p>Get permission from participants to process their voices and words with OpenAI. Ask before keeping a transcript, too. For work meetings, follow your organization’s rules. Use only videos you have permission to process.</p>
+    <p>Tell participants where their voices and words will be processed and get permission first. Ask separately before keeping a transcript. For work meetings, follow your organization’s rules. Use only videos you have permission to process.</p>
     <p>Kiku checks the selected tab’s address in your browser. Meeting requires a Google Meet room link. Kiku rechecks the active tab and address before it sends audio. Video accepts eligible HTTPS tabs outside Meet. It watches that tab for navigation so it can stop capture. The address stays in memory during the session. Kiku does not send it to OpenAI or keep a browsing log.</p>
-    <p>After you click <strong>Start listening</strong> in Meeting or <strong>Start translating</strong> in Video, Kiku streams the tab’s audio to OpenAI for transcription. This can include voices, shared media, ads and autoplay. Kiku does not access your microphone or camera, or save an audio file. Switching tabs or pausing a video can leave capture running. Click <strong>Stop</strong> or close the panel to end it.</p>
+    <p>After you click <strong>Start listening</strong> in Meeting or <strong>Start translating</strong> in Video, Kiku can capture all sound from that tab, including voices, shared media, ads and autoplay. Kiku saves no audio file and requests no microphone or camera access. Switching tabs or pausing playback can leave capture running. Stop listening or close the panel when finished.</p>
+    <p><strong>Translate</strong> starts no audio capture. If you are already listening, audio processing continues separately.</p>
 
-    <h2>What OpenAI receives</h2>
+    <h2>How Local · Mac works</h2>
+    <p>When you start listening or submit text, Chrome may ask for permission to communicate with the Kiku Mac helper. This separately installed program receives your language choices and tab audio or submitted text. It uses Apple models on your Mac and returns captions or translations. Kiku sends none of this content to OpenAI. No API key is required. If permission is denied, the helper fails or a model is missing, the operation stops without switching to the cloud.</p>
+    <p>Local skips speaker detection, aliases, meeting notes, suggestions and saved history. <strong>Stop &amp; clear</strong> clears the live captions. Switching to Local hides key settings, meeting drafts and history. Previously stored data remains in the profile. The regular extension can still load shared settings, check a saved key locally, restore drafts and check history at startup.</p>
+    <p>The regular extension retains access to OpenAI. A separate <strong>Kiku Local</strong> edition omits the OpenAI client and its network permission. Both use the same helper. Chrome’s extension permissions do not control the helper’s or macOS services’ network access. Meet and streamed videos still use the internet.</p>
+
+    <h2>What goes to OpenAI</h2>
     <ul>
       <li><strong>Credentials.</strong> Kiku uses your OpenAI API key to request translations and obtain a temporary credential for audio transcription. API charges apply. Like other online services, OpenAI receives connection information such as your IP address.</li>
       <li><strong>Meeting.</strong> Kiku sends tab audio and may include aliases and ticket IDs as transcription hints. For live previews, it sends the current transcript, up to four previous turns from this call and the selected language. Final translations and reply suggestions also use your aliases and notes. To recover a missing or invalid reading, Kiku may send the suggested Japanese reply alone once more. Live previews and retries can increase API usage.</li>
       <li><strong>Video.</strong> Kiku sends tab audio, the current transcript, up to two preceding segments from this video session and the selected language. Video excludes your saved name, aliases, meeting notes and meeting history. It skips question detection and reply suggestions.</li>
-      <li><strong>Typed text.</strong> When you use <strong>Translate</strong>, that request contains the text you submit and the translation direction. It excludes meeting notes, aliases and conversation history. If you are already listening, audio processing continues separately.</li>
+      <li><strong>Typed text.</strong> When you use <strong>Translate</strong>, that request contains the text you submit and the translation direction. It excludes meeting notes, aliases and conversation history.</li>
     </ul>
-    <p>Both modes process transcripts even when you hide the original text in the panel. These requests use HTTPS and encrypted WebRTC. They go directly to OpenAI. Kiku has no intermediary server and sends no copies to its developer. Kiku requests that OpenAI skip saving Responses API results by setting <code>store</code> to <code>false</code>. OpenAI may retain data for abuse monitoring under its <a href="https://developers.openai.com/api/docs/guides/your-data">API data controls</a>. Deleting data in Chrome does not remove data already sent to OpenAI.</p>
+    <p>With OpenAI, Meeting and Video send transcripts even when you hide the original text. These requests use HTTPS and encrypted WebRTC. They go directly to OpenAI. Kiku has no intermediary server and sends no copies to its developer. Kiku requests that OpenAI skip saving Responses API results by setting <code>store</code> to <code>false</code>. OpenAI may retain data for abuse monitoring under its <a href="https://developers.openai.com/api/docs/guides/your-data">API data controls</a>. Deleting data in Chrome does not remove data already sent to OpenAI.</p>
 
     <h2>Who is speaking in Meet</h2>
-    <p>After you start listening, Kiku uses Chrome’s <code>scripting</code> permission with temporary access to the Meet tab. An isolated script checks visible speaking indicators and assigns a number to each participant ID it detects. The ID mapping stays in that tab until the session ends. Kiku assigns colors locally, without collecting a voice profile or participant names. Overlapping speech and hidden indicators can make labels inaccurate or unavailable.</p>
+    <p>Only Meeting with OpenAI uses Chrome’s <code>scripting</code> permission to check speaking indicators in the Meet tab. An isolated script assigns a number to each participant ID it detects. The mapping stays in that tab until the session ends. Kiku assigns colors locally, without collecting a voice profile or participant names. Overlapping speech and hidden indicators can make labels inaccurate or unavailable.</p>
     <p>Kiku uses the meeting title when available from the tab. Titles can contain private information. Kiku does not send titles or speaker labels to OpenAI. This feature runs only in Meeting.</p>
 
     <h2>What stays in this Chrome profile</h2>
     <p>Kiku runs in regular Chrome windows only. Text fields request that the browser disable spelling checks and form autocomplete.</p>
     <ul>
-      <li><strong>Settings.</strong> Your default name, aliases, display preferences and history choice persist locally across browser restarts. Kiku does not sync them between profiles or devices.</li>
+      <li><strong>Settings.</strong> Your processing choice, local spoken language, default name, aliases, display preferences and history choice persist locally across browser restarts. Kiku does not sync them between profiles or devices.</li>
       <li><strong>API key.</strong> Kiku panels in this profile share your key. By default, Kiku stores an encrypted copy in session memory until Chrome restarts or Kiku reloads. The key is available in memory while in use. Closing the panel or stopping a meeting leaves it available.</li>
-      <li><strong>Remember key on this device.</strong> If you enable this setting and save, Kiku encrypts your API key with AES-GCM and restores it after restarts and updates of the same installation. The encryption key stays in this profile. Kiku never syncs the API key to other devices. Only enable this in a trusted personal profile. Anyone controlling the unlocked profile or the extension could use or recover your key.</li>
+      <li><strong>Remember key on this device.</strong> This is off by default. If enabled, Kiku encrypts your API key with AES-GCM and restores it after restarts and updates of the same installation. The encryption key stays in this profile. Kiku never syncs the API key to other devices. Only enable this in a trusted personal profile. Anyone controlling the unlocked profile or the extension could use or recover your key.</li>
       <li><strong>Meeting drafts.</strong> Each window keeps its own encrypted draft in Chrome session memory. Closing the panel keeps the draft. Closing the window, restarting Chrome or reloading Kiku clears it.</li>
-      <li><strong>Panel contents.</strong> Meeting and Video clear their live translations when you close the panel or choose <strong>Back to setup</strong>. Closing the translator clears its input and result. Text you copy can remain on your device’s clipboard.</li>
+      <li><strong>Panel contents.</strong> Local clears captions when listening ends. With OpenAI, captions remain visible until you close the panel or choose <strong>Back to setup</strong>. Closing the translator clears its input and result. Copied text can remain on your device’s clipboard.</li>
     </ul>
 
     <h2>Optional meeting history</h2>
-    <p>When you enable <strong>Save meeting history</strong> in Settings, Kiku saves translated Google Meet conversations locally. Records include available meeting titles, speaker numbers, times, the target language, original transcripts, detected languages, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
+    <p><strong>Save meeting history</strong> is off by default and applies only to Meeting with OpenAI. When enabled, Kiku saves completed turns locally. Records include available meeting titles, speaker numbers, times, the target language, original transcripts, detected languages, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
     <p>Kiku keeps up to 20 recent meetings within a 5 MiB history limit. It drops the earliest turns of a meeting that exceeds 2 MiB before encryption. Kiku removes meetings at least 30 days old when it next checks history. Older records may remain on disk while the extension is idle.</p>
     <p>Kiku encrypts saved names, aliases and meeting contents with AES-GCM. The browser keeps a non-exportable encryption key in the same profile. History identifiers, start times and display preferences remain readable locally. Anyone using the unlocked Chrome profile can open Kiku and read saved meetings. Keep access to your browser private.</p>
 
     <h2>How to clear your data</h2>
+    <p>To manage individual meetings and API key settings, select <strong>OpenAI · Cloud</strong> and <strong>Meeting</strong> in setup. Selecting those options alone sends no content.</p>
     <ul>
       <li>Open <strong>History</strong> to review or delete an individual meeting or choose <strong>Clear history</strong>. Turn off <strong>Save meeting history</strong> to stop future saves.</li>
       <li>Uncheck <strong>Remember key on this device</strong> and save to delete the encrypted copy and keep the key in memory for this session.</li>
       <li>To remove your API key from Kiku, including any saved copy, stop listening and select <strong>Settings → Remove key → Save changes</strong>. If the key may have been exposed, revoke it in your <a href="https://platform.openai.com/api-keys">OpenAI account</a>.</li>
-      <li>From setup, choose <strong>? → Clear my data</strong> to delete your saved meetings, preferences and API key from this profile. This also stops active sessions and clears drafts in all windows in the same profile.</li>
+      <li>With either provider, choose <strong>? → Clear my data</strong> to delete saved meetings, preferences and your API key. This stops sessions and clears drafts in all Kiku windows in this profile. It restores <strong>OpenAI · Cloud</strong> as the default and leaves the Mac helper installed.</li>
     </ul>
 
     <h2>Questions and workplace use</h2>
     <p>Kiku uses this information only for the interpreting features described here. It has no advertising or analytics integrations and does not sell data or use it for credit decisions.</p>
-    <p>For workplace use, share this page with your IT team and confirm that your organization permits tab audio processing and any local transcript storage. Use an approved API project and key.</p>
+    <p>For workplace use, ask IT to approve the selected provider, tab audio processing and any transcript storage. Have IT verify the Mac helper and system traffic before using Local with sensitive material. For OpenAI, use an approved API project and key.</p>
     <p>For questions, contact the repository owner through <a href="https://github.com/leodc/kiku/issues">Kiku’s public issue tracker</a>. Keep API keys, meeting details, transcripts, personal information and sensitive screenshots out of reports.</p>
   </main>
   <footer>Kiku · Live Interpreter for Meetings and Videos</footer>
