@@ -24,7 +24,7 @@ Kiku is a personal Chrome extension. Share the [standalone privacy guide](docs/p
 | Tab address | Kiku checks the selected tab’s URL in memory to validate the source and stop capture on navigation. It sends no URL to OpenAI and keeps no browsing log. |
 | Drafts | Meeting keeps a draft per window during the Chrome session. Video has no draft and excludes the saved name, aliases and meeting notes. |
 | Audio | Kiku streams tab audio to OpenAI over WebRTC. Only Meeting may send aliases and ticket IDs as transcription hints. Kiku does not save an audio file. |
-| Meeting translations and replies | Each live translation or **Suggest** request sends OpenAI the current utterance, up to four previous utterances from that call, your aliases and your notes. |
+| Meeting translations and replies | Preview requests send the current Japanese speech and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
 | Video translations | Kiku sends the current transcript and up to two preceding segments from this video session for continuity. Video skips question detection, suggestions and saved meeting history. |
 | Optional meeting history | With explicit opt-in, Kiku saves completed Meet turns in the current profile for local review. Opening or searching History makes no OpenAI requests. |
 | Text you enter in **Translate** | Kiku sends the text you submit and your chosen translation direction to OpenAI. It excludes your aliases, notes and conversation history. Closing the dialog or pressing Escape clears its input and result. |

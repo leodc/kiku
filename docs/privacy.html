@@ -54,7 +54,7 @@
     <h2>What OpenAI receives</h2>
     <ul>
       <li><strong>Credentials.</strong> Kiku uses your OpenAI API key to request translations and obtain a temporary credential for audio transcription. API charges apply. Like other online services, OpenAI receives connection information such as your IP address.</li>
-      <li><strong>Meeting.</strong> Kiku sends tab audio and may include aliases and ticket IDs as transcription hints. For translation and reply suggestions, it sends the current Japanese transcript, up to four previous turns from this call, your aliases, meeting notes and selected language.</li>
+      <li><strong>Meeting.</strong> Kiku sends tab audio and may include aliases and ticket IDs as transcription hints. For live previews, it sends the current Japanese transcript, up to four previous turns from this call and the selected language. Final translations and reply suggestions also use your aliases and notes. To recover a missing or invalid reading, Kiku may send the suggested Japanese reply alone once more. Live previews and retries can increase API usage.</li>
       <li><strong>Video.</strong> Kiku sends tab audio, the current Japanese transcript, up to two preceding segments from this video session and the selected language. Video excludes your saved name, aliases, meeting notes and meeting history. It skips question detection and reply suggestions.</li>
       <li><strong>Typed text.</strong> When you use <strong>Translate</strong>, that request contains the text you submit and the translation direction. It excludes meeting notes, aliases and conversation history. If you are already listening, audio processing continues separately.</li>
     </ul>

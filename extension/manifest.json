@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Kiku · Japanese Interpreter for Meetings and Videos",
   "description": "Translate Japanese audio into Spanish or English. Follow web videos with live captions and get suggested replies in Google Meet.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
   "permissions": ["sidePanel", "activeTab", "tabCapture", "storage"],

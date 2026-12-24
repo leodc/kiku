@@ -67,10 +67,12 @@ To compare translation delays, use the same clip, playback speed, target languag
 
 The [live integration tests](../tests/browser/live.test.js) exercise the Meeting flow with simulated speech and model responses. To check it during an authorized Google Meet call, follow [Your first meeting](../README.md#your-first-meeting).
 
-1. Enter your aliases and notes you can share with OpenAI. Get permission before you click **Start listening**.
-2. When a speaker directs a question to you by name, check for a translation and a suggested reply grounded in your notes. A question for someone else should still be translated.
-3. If Kiku misses a question, click **Suggest** to request a reply. Enable **Japanese** under **Settings → Conversation** to check the original transcript for misheard names.
-4. In **Settings → Suggested replies**, select **Rōmaji only**. The reply should include Spanish and rōmaji. Switch back to **Rōmaji + Japanese** to restore the Japanese script. Neither setting should change the conversation.
+1. Get consent for processing and, if testing **History**, for saving the call. Enable saving before starting. Use the alias `Mina, ミナ` and the note `I added the new field last night.` Choose **Spanish** and click **Start listening**.
+2. Have another participant say 「昨日の午後、ええと、午後ではなく午前中に確認しました。」 with short hesitations. Check that the first words appear before the sentence ends and that the same card resolves the correction to the morning. Kiku hears the tab’s audio, so speaking into your own microphone alone will not exercise this path.
+3. After a two-second pause, have them ask 「ミナさん、新しい項目はもう追加しましたか？」. Look for a separate card with **For you?**. Verify the reply says the field was added last night. Copy **Rōmaji** into a blank local document and compare it with the pronunciation of the Japanese line. If the reply is 「昨日の夜、もう追加しました。」, expect a reading like “Kinō no yoru, mō tsuika shimashita.”
+4. Wait for the cursor to disappear. Stop listening and check that the correction took one entry and the question another. Repeat with **English** and check both the translation and the meaning of the suggested reply.
+5. If Kiku misses a question, click **Suggest** to request a reply. Enable **Japanese** under **Settings → Conversation** to check the original transcript for misheard names.
+6. In **Settings → Suggested replies**, select **Rōmaji only**. The reply should include the selected language and rōmaji. Switch back to **Rōmaji + Japanese** to restore the Japanese script. Neither setting should change the conversation.
 
 ## Troubleshooting
 

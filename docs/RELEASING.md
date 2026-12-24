@@ -16,16 +16,16 @@ Stop if the check fails. The checksum detects a damaged or mismatched download. 
 
 Use the [development setup](../CONTRIBUTING.md) and install the `zip` and `unzip` commands. Run these steps from the repository root.
 
-1. Increase `version` in [extension/manifest.json](../extension/manifest.json). Use a [valid Chrome version](https://developer.chrome.com/docs/extensions/reference/manifest/version), such as `0.6.0`. Record the changes in the [changelog](../CHANGELOG.md).
+1. Increase `version` in [extension/manifest.json](../extension/manifest.json). Use a [valid Chrome version](https://developer.chrome.com/docs/extensions/reference/manifest/version), such as `0.7.0`. Record the changes in the [changelog](../CHANGELOG.md).
 2. Review the files under `extension/`, including untracked files. The [packager](../scripts/package.mjs) accepts only the listed extension files. Review any change to that list, Chrome permissions or network access. Keep credentials, meeting data and personal notes out of the package.
-3. Test the extension, generate the ZIP and verify the result. Replace `v0.6.0` with the tag for the version you are building.
+3. Test the extension, generate the ZIP and verify the result. Replace `v0.7.0` with the tag for the version you are building.
 
 ```sh
 git status --short --untracked-files=all
 npm test
 npm run test:browser
 npm run package
-npm run verify:release -- v0.6.0
+npm run verify:release -- v0.7.0
 ```
 
 The [verifier](../scripts/verify-release.mjs) checks the tag against the manifest, validates the extension’s entry points and icons, compares every ZIP entry with `extension/` and verifies `Kiku-Chrome.zip.sha256`. Run `npm run verify:release` without a tag to check a development build. The verifier only reads local files and does not upload the ZIP.
@@ -35,8 +35,8 @@ The [verifier](../scripts/verify-release.mjs) checks the tag against the manifes
 Commit the tested changes first. Check that `git status --short` is empty, then create a local annotated tag for that commit.
 
 ```sh
-git tag -a v0.6.0 -m "Release Kiku 0.6.0"
-git show --no-patch v0.6.0
+git tag -a v0.7.0 -m "Release Kiku 0.7.0"
+git show --no-patch v0.7.0
 ```
 
 A local tag identifies the source commit. Sharing that tag with a remote or sending the ZIP to another person is a separate step. Keep both generated files out of Git.
@@ -45,12 +45,12 @@ A local tag identifies the source commit. Sharing that tag with a remote or send
 
 The [release workflow](../.github/workflows/release.yml) runs on a [published GitHub Release](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release), including a published prerelease. A local build, commit, draft or tag push by itself does not upload release assets.
 
-1. After review and authorization, push the tested commit and its matching tag together with `git push --atomic origin main refs/tags/v0.6.0`, using your version. A tag push can reach the optional macOS updater immediately, even before a release is published. Use a separate test repository for rehearsal.
+1. After review and authorization, push the tested commit and its matching tag together with `git push --atomic origin main refs/tags/v0.7.0`, using your version. A tag push can reach the optional macOS updater immediately, even before a release is published. Use a separate test repository for rehearsal.
 2. On [Releases](https://github.com/leodc/kiku/releases), create a release using the existing tag, write the notes and publish it. The workflow must be present on the default branch and the tag. Use a tag of the form `vX.Y.Z` that matches the manifest and points to a commit on `main`.
 3. Check **Actions → Package Chrome release**. The first job runs unit tests and verifies the package with read-only repository access. The second job has permission to attach files to the existing release and never checks out or executes the extension. The job uses the built-in GitHub token. It needs no OpenAI key or personal access token.
 4. Wait for both jobs to finish, then check **Assets** for the ZIP and its SHA-256 file. Download and verify both before installing. To retry a partial upload, rerun the failed job while the build artifact is available. Matching assets are skipped. The workflow refuses to replace a different file. Publish a new version for changes to the extension.
 
-If the workflow itself needed a fix, select **Actions → Package Chrome release → Run workflow**, choose `main` and enter the existing release tag. From the command line, use `gh workflow run release.yml --ref main -f tag=v0.6.0`. This runs the current workflow, checks that the tagged commit belongs to `main` and builds that exact commit. The upload job checks the tag again before attaching files.
+If the workflow itself needed a fix, select **Actions → Package Chrome release → Run workflow**, choose `main` and enter the existing release tag. From the command line, use `gh workflow run release.yml --ref main -f tag=v0.7.0`. This runs the current workflow, checks that the tagged commit belongs to `main` and builds that exact commit. The upload job checks the tag again before attaching files.
 
 This process requires GitHub Actions to have permission to upload assets after publication. Repositories using [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) must attach the verified files to the draft before publication. Browser integration tests run locally before tagging. The workflow uses Node.js, Git and system ZIP tools without installing project dependencies.
 
@@ -68,7 +68,7 @@ The optional [macOS updater](../scripts/mac-update.sh) runs under your user acco
 
 ### First installation
 
-Use a Mac with command-line Git, macOS `plutil` with `-extract`, and existing noninteractive SSH access to GitHub. GitHub’s SSH host key must already be trusted. The first version must be available on the remote as a stable tag like `v0.6.0` on `main`. From a trusted copy of the repository, check the update, then install it.
+Use a Mac with command-line Git, macOS `plutil` with `-extract`, and existing noninteractive SSH access to GitHub. GitHub’s SSH host key must already be trusted. The first version must be available on the remote as a stable tag like `v0.7.0` on `main`. From a trusted copy of the repository, check the update, then install it.
 
 ```sh
 bash scripts/mac-update.sh update --dry-run

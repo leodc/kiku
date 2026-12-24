@@ -4,7 +4,7 @@ Follow spoken Japanese in Spanish or English in Chrome’s side panel. Choose **
 
 | Mode | What you see | What Kiku uses |
 | --- | --- | --- |
-| [Meeting](#your-first-meeting) | Live translations and suggested replies in Spanish, rōmaji and Japanese | Google Meet audio, your aliases and meeting notes. Saving meeting history is optional. |
+| [Meeting](#your-first-meeting) | Live translations and Japanese replies with rōmaji and the meaning in Spanish or English | Google Meet audio, your aliases and meeting notes. Saving meeting history is optional. |
 | [Video](#watch-a-video) | Live translations without reply suggestions | Video tab audio. Your name, meeting notes and saved history stay out of video requests. |
 
 [Install Kiku](#local-installation) · [Meeting history](#meeting-history) · [Translate a phrase](#translate-your-own-text) · [Update Kiku](#install-and-update-on-two-profiles)
@@ -24,8 +24,11 @@ Use desktop Chrome 116 or later in a regular window. Kiku uses your own [OpenAI 
 
 1. On the Google Meet tab, click the Kiku toolbar icon even if the panel is already open. This [grants access to the selected tab](https://developer.chrome.com/docs/extensions/reference/api/tabCapture).
 2. Select **Meeting** and choose **Spanish** or **English**. Review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
-3. When someone asks you a question, Kiku can suggest a reply based on your notes. You decide what to say.
-4. Click **Stop** when you finish. You can review the conversation until you click **Back to setup** or close the panel. Closing the panel also stops capture.
+3. Look for a cursor beside the first translated words. Kiku updates the same card as the speaker continues or corrects a detail. A sentence ending, sustained pause or change of speaker can start a new card. Only completed turns enter saved history.
+4. When someone asks you a question, look for **For you?** and a suggested reply based on your notes. You decide what to say.
+5. Click **Stop** when you finish. You can review the conversation until you click **Back to setup** or close the panel. Closing the panel also stops capture.
+
+Live previews can increase API usage. They include the current speech and up to four earlier turns. Kiku adds your aliases and notes for the final interpretation. See [how to check corrections and replies](docs/TESTING.md#check-meeting-replies).
 
 <img src="docs/setup.png" width="320" alt="Meeting mode with fields for aliases and notes"> <img src="docs/meeting.png" width="320" alt="A saved meeting with a suggested reply in Spanish, rōmaji and Japanese">
 
@@ -56,11 +59,13 @@ Click the gear in the top right, make your changes, and click **Save changes**. 
 | **OpenAI API key** | Enter a [key](https://platform.openai.com/api-keys) with access to Responses and, for audio, Realtime. By default, it stays in memory until Chrome restarts or Kiku reloads. |
 | **Remember key on this device** | Optional in either mode. Kiku encrypts the key in this Chrome profile and reuses it after updates and restarts. It never syncs the key to other profiles or devices. |
 | **Conversation** | Both modes show only the Spanish or English translation by default. Enable **Japanese** to show the original text or **Rōmaji** to request readings for new messages. You can enable both. |
-| **Suggested replies** | In **Meeting**, **Rōmaji + Japanese** shows pronunciation and Japanese script, including kanji, hiragana, and katakana. **Rōmaji only** hides the script. Both keep the Spanish meaning. |
+| **Suggested replies** | In **Meeting**, **Rōmaji + Japanese** shows pronunciation and Japanese script, including kanji, hiragana, and katakana. **Rōmaji only** hides the script. Both show the meaning in your selected language. |
 
 **To keep your key across updates**, stop listening, open **Settings**, check **Remember key on this device** and click **Save changes**. Leave the key field blank if a key is already configured.
 
 Enable this only in a trusted personal profile. Anyone controlling the unlocked profile or extension could use or recover the key. Use a [dedicated key with limited permissions](SECURITY.md#protect-your-api-key). Uncheck the option and save to keep the key only for this session. Choose **Remove key → Save changes** to delete it from Kiku immediately.
+
+The **Rōmaji** line gives the pronunciation of the Japanese reply. If the reading is missing or repeats the meaning, Kiku asks once for a reading of just that Japanese sentence. If it still cannot get a usable reading, the line says **Reading unavailable** and has no copy button.
 
 Conversation and reply settings work independently. You can change them during a meeting. Existing Japanese transcripts and previously generated readings appear immediately when enabled. Kiku skips the reading request for incoming speech by default.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- See the first translation as Japanese speech arrives in Meeting. Kiku revises the same card through short pauses and corrections, then saves only the finished turn when history is enabled.
+- Keep late transcription and translation events from duplicating text or replacing newer captions. A confirmed speaker change can start a new card when labels are available.
+- Read suggested replies in the selected language with the pronunciation of the Japanese answer. Kiku retries a missing or copied reading once and removes its copy button if the reading is unavailable.
+- Live previews and reading retries can add OpenAI API requests. Preview requests omit aliases and meeting notes. A reading retry sends only the proposed Japanese reply.
+
 ## 0.6.0
 
 - Translate Japanese tab audio into Spanish or English with live captions in Chrome’s side panel.
