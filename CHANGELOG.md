@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Meeting and Video now detect the spoken language for each caption. Speakers can switch languages while you keep reading in Spanish or English. Mixed speech is marked **MIX**.
+- Turn on **Original** to see the transcript. Kiku shows speech already in the target language once. Rōmaji applies to Japanese speech and suggested replies still use Japanese.
+- Saved meetings now include detected languages when available. Older records stay readable.
+
 ## 0.7.2
 
 - Open **Translate** at the bottom of the panel and keep reading live captions. Enter translates a phrase, Shift+Enter adds a line and Escape clears and closes the input.
