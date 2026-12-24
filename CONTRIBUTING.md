@@ -19,6 +19,8 @@ npx playwright install chromium
 | `npm run test:browser` | Runs integration tests in temporary Chromium profiles |
 | `npm run package` | Creates `Kiku-Chrome.zip` and its SHA-256 file from the reviewed extension files |
 | `npm run verify:release` | Checks the manifest, entry points, icons, ZIP contents and checksum |
+| `npm run local:build` | Builds the separate [Kiku Local prototype](docs/LOCAL.md) and its native helper on macOS 26.4 or later |
+| `npm run local:demo` | Opens a temporary Chrome for Testing profile for a manual check with installed Apple models |
 
 See [Releases](docs/RELEASING.md) for the GitHub Actions workflow, local checks and the optional macOS updater. Update the allowlist in [scripts/package.mjs](scripts/package.mjs) whenever the set of shipped files changes.
 

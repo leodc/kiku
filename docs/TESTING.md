@@ -1,5 +1,7 @@
 # Test Kiku and troubleshoot translation
 
+For the macOS prototype, use the [Kiku Local demo](LOCAL.md#try-the-demo-first). The automated browser checks simulate the Mac helper. The manual demo uses real installed Apple models.
+
 | Option | What you can check | API access and cost |
 | --- | --- | --- |
 | **Translate** in the extension | Translation of typed text with no meeting or tab capture required | Requires a personal key and incurs API charges |

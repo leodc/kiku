@@ -1,5 +1,7 @@
 # <img src="extension/assets/icon128.png" width="40" alt=""> Kiku · Live Interpreter for Meetings and Videos
 
+**Mac prototype** — [Try Kiku Local](docs/LOCAL.md) for on-device captions and text translation with installed Apple models. It runs separately from the OpenAI extension described below. The regular ZIP uses OpenAI.
+
 Read live captions in Spanish or English in Chrome’s side panel. Choose **Meeting** for Google Meet or **Video** for a web video. Kiku detects the spoken language as it changes, so a call can move from Japanese to English and back without restarting.
 
 | Mode | What you see | What Kiku uses |

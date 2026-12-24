@@ -1,5 +1,7 @@
 # Security and privacy
 
+**Kiku Local for macOS** has a [separate data flow and validation checklist](docs/LOCAL.md#what-runs-locally). The OpenAI details below apply to the regular extension and ZIP.
+
 Kiku is a personal Chrome extension. Share the [standalone privacy guide](docs/privacy.html) with participants and IT before using it at work. You can open the HTML file locally. OpenAI API charges apply in **Meeting**, **Video** and **Translate**.
 
 See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks and remaining risks.

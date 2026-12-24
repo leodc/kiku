@@ -1,5 +1,7 @@
 # Kiku architecture
 
+For the separate macOS prototype, see [Kiku Local and its native messaging host](LOCAL.md#what-runs-locally). This guide describes the regular extension.
+
 Kiku is a Manifest V3 extension for desktop Chrome. Clicking the toolbar icon tells the [service worker](../extension/background.js) to open the [side panel](../extension/panel.js). The panel manages the session from mode selection to shutdown and communicates directly with OpenAI. Kiku requires no backend of its own. Opening the panel, starting Chrome or applying an update never starts audio capture.
 
 In Video setup, the panel checks the active tab in its own window when the mode, tab or page changes and after a toolbar click. Chrome can [omit the tab URL](https://developer.chrome.com/docs/extensions/reference/api/tabs#permissions) until the user grants [temporary access](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). The panel then asks for a toolbar click. **Video tab ready** means the address passed validation. The panel checks the active tab again at Start, and protected content can still block audio.
