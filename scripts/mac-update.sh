@@ -119,6 +119,44 @@ extract() {
   repo archive --format=tar "$revision:extension" | tar -xf - -C "$dest"
 }
 
+# The scheduled updater runs without a reviewer. Pin the entire Manifest V3
+# surface, including entry points and the absence of optional permissions.
+# Normalize both documents with plutil so JSON indentation and key order can vary.
+check_manifest() {
+  local manifest=$1 csp module=''
+  csp="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'"
+  if [[ "$tag" != v0.6.0 && "$tag" != v0.7.0 ]]; then
+    module=', "type": "module"'
+    csp+="; frame-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+  fi
+  plutil -convert xml1 -o "$work/reviewed.plist" - <<EOF
+{
+  "manifest_version": 3,
+  "name": "Kiku · Japanese Interpreter for Meetings and Videos",
+  "description": "Translate Japanese audio into Spanish or English. Follow web videos with live captions and get suggested replies in Google Meet.",
+  "version": "${tag#v}",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["sidePanel", "activeTab", "tabCapture", "storage"],
+  "host_permissions": ["https://api.openai.com/*"],
+  "action": { "default_title": "Open Kiku in this window" },
+  "icons": {
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js"$module },
+  "content_security_policy": { "extension_pages": "$csp" }
+}
+EOF
+  plutil -convert xml1 -o "$work/candidate.plist" "$manifest" ||
+    fail 'Cannot read the extension manifest.'
+  cmp -s "$work/reviewed.plist" "$work/candidate.plist" ||
+    fail 'Unreviewed manifest change. Check permissions, policy and entry points before updating.'
+}
+
 if [[ -e "$live" || -e "$state" ]]; then
   [[ -d "$live" && -f "$state" ]] || fail 'Unmanaged or incomplete installation. Review the folder first.'
   read -r old old_oid old_main < "$state"
@@ -136,6 +174,8 @@ else
 fi
 
 if [[ "$old" == "$tag" ]]; then
+  # A previous version of this updater may have installed the current tag.
+  check_manifest "$work/original/manifest.json"
   echo "Kiku $tag is up to date."
 else
   extract "$ref" "$work/new"
@@ -144,9 +184,7 @@ else
     fail 'Release is missing required extension files.'
   [[ "$(plutil -extract manifest_version raw -o - "$manifest")" == 3 &&
      "v$(plutil -extract version raw -o - "$manifest")" == "$tag" ]] || fail 'Tag and Manifest V3 version must match.'
-  if plutil -extract update_url raw -o - "$manifest" >/dev/null 2>&1; then
-    fail 'Unexpected external update URL.'
-  fi
+  check_manifest "$manifest"
   if "$dry"; then echo "Verified $tag. Would install in $live."; exit 0; fi
   printf '%s %s %s\n' "$tag" "$oid" "$main" > "$work/release"
   if [[ -f "$live/.DS_Store" ]]; then cp "$live/.DS_Store" "$work/new/"; fi

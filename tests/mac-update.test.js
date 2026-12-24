@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../scripts/mac-update.sh', import.meta.url));
 const read = path => readFileSync(path, 'utf8');
+const manifest = JSON.parse(read(new URL('../extension/manifest.json', import.meta.url)));
+const previousPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.openai.com; form-action 'none'";
+const reviewedPolicy = previousPolicy + "; frame-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), 'Kiku & mock-'));
@@ -27,8 +30,13 @@ function fixture(t) {
   writeFileSync(join(origin, 'extension/background.js'), '// worker');
   writeFileSync(join(origin, 'extension/sidepanel.html'), 'Kiku');
   writeFileSync(join(origin, 'update.sh'), 'touch "$HOME/executed"');
-  function release(version, tag = 'v' + version) {
-    writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({ manifest_version: 3, version }));
+  function release(version, tag = 'v' + version, changes = {}) {
+    const policy = ['0.6.0', '0.7.0'].includes(version) ? previousPolicy : reviewedPolicy;
+    writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({
+      ...manifest, version, content_security_policy: { extension_pages: policy },
+      background: policy === previousPolicy ? { service_worker: 'background.js' } : manifest.background,
+      ...changes,
+    }));
     git('add', '.');
     git('commit', '-qm', 'Release ' + version);
     git('tag', '-a', tag, '-m', tag);
@@ -59,9 +67,19 @@ esac
 `);
   if (process.platform !== 'darwin') {
     mock('plutil', `#!/usr/bin/env node
-const value = JSON.parse(require('node:fs').readFileSync(process.argv.at(-1)))[process.argv[3]];
-if (value === undefined) process.exit(1);
-console.log(value);
+const fs = require('node:fs');
+const [, , operation, key, ...args] = process.argv;
+const input = args.at(-1);
+const document = JSON.parse(fs.readFileSync(input === '-' ? 0 : input));
+if (operation === '-extract' && args[0] === 'raw' && Object.hasOwn(document, key)) {
+  console.log(document[key]);
+} else if (operation === '-convert' && key === 'xml1' && args[0] === '-o') {
+  // Mirror plutil's deterministic dictionary ordering without requiring macOS.
+  fs.writeFileSync(args[1], JSON.stringify(document, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
+  }));
+} else process.exit(1);
 `);
   }
   const run = (...args) => spawnSync('/bin/bash', [script, ...args], {
@@ -107,6 +125,47 @@ test('dry runs, one-time updates, and daily scheduling stay separate and use the
   assert.equal(existsSync(plist), false);
   assert.equal(installed(), '0.10.0');
   ok('uninstall');
+});
+
+test('allows the reviewed policy transition and refuses a return to the old policy', t => {
+  const { git, release, ok, reject, installed } = fixture(t);
+  release('0.7.0');
+  ok('update');
+  assert.equal(installed(), '0.7.0');
+  release('0.7.1');
+  ok('update');
+  assert.equal(installed(), '0.7.1');
+  release('0.7.2', undefined, { content_security_policy: { extension_pages: previousPolicy } });
+  reject(/Unreviewed manifest/);
+  assert.equal(installed(), '0.7.1');
+  git('tag', '-d', 'v0.7.2', 'v0.7.1');
+  reject(/moved or removed/);
+  assert.equal(installed(), '0.7.1');
+});
+
+test('blocks changed privileges, new extension surfaces and alternate entry points', t => {
+  const { release, ok, reject, installed } = fixture(t);
+  release('1.0.0');
+  ok('update');
+  const changes = [
+    { permissions: [...manifest.permissions, 'tabs'] },
+    { host_permissions: ['https://other.invalid/*'] },
+    { optional_permissions: ['scripting'] },
+    { optional_host_permissions: ['https://other.invalid/*'] },
+    { externally_connectable: { ids: ['*'] } },
+    { web_accessible_resources: [{ resources: ['sidepanel.html'], matches: ['<all_urls>'] }] },
+    { content_scripts: [{ matches: ['https://example.invalid/*'], js: ['background.js'] }] },
+    { background: { service_worker: 'other.js' } },
+    { side_panel: { default_path: 'other.html' } },
+    { action: { ...manifest.action, default_popup: 'other.html' } },
+    { incognito: 'spanning' },
+    { update_url: 'https://other.invalid/updates' },
+  ];
+  for (const [index, change] of changes.entries()) {
+    release('1.0.' + (index + 1), undefined, change);
+    reject(/Unreviewed manifest/);
+    assert.equal(installed(), '1.0.0');
+  }
 });
 
 test('declines changed or removed tags, mismatched versions and local edits', t => {

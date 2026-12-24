@@ -67,6 +67,15 @@ test('packages only reviewed files and verifies a repeatable ZIP with a separate
   packageExtension(root);
   assert.deepEqual(readFileSync(archive), first);
   verifyRelease({ root });
+  for (const output of [archive, archive + '.sha256']) {
+    rmSync(output);
+    symlinkSync(join(root, 'private.txt'), output);
+    assert.throws(() => packageExtension(root), /regular release output/);
+    assert.throws(() => verifyRelease({ root }), /regular ZIP/);
+    assert.equal(readFileSync(join(root, 'private.txt'), 'utf8'), 'outside extension');
+    rmSync(output);
+    packageExtension(root);
+  }
   writeFileSync(archive + '.sha256', 'wrong');
   assert.throws(() => verifyRelease({ root }), /checksum mismatch/);
 

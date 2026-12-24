@@ -4,5 +4,6 @@ node_modules/
 artifacts/
 
 # Local extension package
+/.kiku-build-*/
 /Kiku-Chrome.zip
 /Kiku-Chrome.zip.sha256

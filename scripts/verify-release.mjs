@@ -46,6 +46,9 @@ export function verifyRelease({ root = project, tag } = {}) {
     ...Object.values(manifest.icons)];
   for (const name of required) assert.ok(files.includes(name), 'Missing manifest resource: ' + name);
 
+  for (const path of [zip, zip + '.sha256']) {
+    assert.ok(lstatSync(path).isFile(), 'Expected a regular ZIP and checksum');
+  }
   // Inspect the ZIP without extracting it. Catch nested folders, duplicate files and stale assets.
   const unpack = (...args) => execFileSync('unzip', args, { maxBuffer: 64 * 1024 * 1024 });
   const entries = unpack('-Z1', zip).toString().trimEnd().split('\n').sort();

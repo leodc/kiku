@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,9 +33,20 @@ export function packageExtension(root) {
     const zip = execFileSync('zip', ['-Xq', '-', ...approved], {
       cwd: stage, env: { PATH: process.env.PATH, TZ: 'UTC' }, maxBuffer: 64 * 1024 * 1024,
     });
-    const target = join(root, 'Kiku-Chrome.zip');
-    writeFileSync(target, zip);
-    writeFileSync(target + '.sha256', checksum(zip));
+    const outputs = [['Kiku-Chrome.zip', zip], ['Kiku-Chrome.zip.sha256', checksum(zip)]];
+    // Never follow a link at an output path. Rename from a private directory
+    // on the same filesystem rather than truncating an existing file in place.
+    for (const [name] of outputs) {
+      const file = lstatSync(join(root, name), { throwIfNoEntry: false });
+      assert.ok(!file || file.isFile(), 'Expected a regular release output: ' + name);
+    }
+    const pending = mkdtempSync(join(root, '.kiku-build-'));
+    try {
+      for (const [name, bytes] of outputs) writeFileSync(join(pending, name), bytes, { flag: 'wx' });
+      for (const [name] of outputs) renameSync(join(pending, name), join(root, name));
+    } finally {
+      rmSync(pending, { recursive: true, force: true });
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
