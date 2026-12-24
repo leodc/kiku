@@ -415,6 +415,50 @@ test('updating an unpacked extension preserves an opted-in key without exposing 
   assert.ok(await reopened.isHidden('#reveal'));
 });
 
+test('the bottom translator leaves setup usable and handles plain Enter, line breaks and IME input', async t => {
+  const page = await openPanel(t);
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.selectOption('#source', 'video');
+  assert.ok(await page.isHidden('#translator'));
+  await page.click('#translate-open');
+  assert.ok(await page.isVisible('#translate-input:focus'));
+  assert.equal(await page.locator(':modal').count(), 0);
+  await page.click('#en');
+  assert.equal(await page.getAttribute('#en', 'aria-pressed'), 'true');
+  assert.equal(await page.inputValue('#translate-target'), 'ja');
+  await page.click('#translate-settings');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isVisible('#translator'));
+  await page.click('#translate-settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.evaluate(() => {
+    window.translationInputs = [];
+    window.fetch = async (url, { body }) => {
+      window.translationInputs.push(JSON.parse(JSON.parse(body).input).text);
+      const text = JSON.stringify({ translation: 'ありがとうございました。', reading: 'Arigatō gozaimashita. '.repeat(60) });
+      return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] });
+    };
+  });
+  await page.fill('#translate-input', 'Thank you');
+  await page.press('#translate-input', 'Shift+Enter');
+  await page.keyboard.type('very much');
+  await page.dispatchEvent('#translate-input', 'keydown', { key: 'Enter', isComposing: true });
+  assert.ok(await page.isEnabled('#translate-submit'));
+  await page.press('#translate-input', 'Enter');
+  await page.waitForSelector('#translate-output .copy');
+  assert.deepEqual(await page.evaluate(() => window.translationInputs), ['Thank you\nvery much']);
+  const box = await page.locator('#translator').boundingBox();
+  assert.ok(box.y + box.height <= 480 && box.y >= 480 * 0.65);
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), 320);
+  assert.ok(await page.locator('#translate-output').evaluate(el => el.scrollHeight > el.clientHeight));
+  await page.fill('#translate-input', 'A new phrase');
+  assert.equal(await page.textContent('#translate-output'), '');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isVisible('#translate-open:focus'));
+  assert.equal(await page.inputValue('#translate-input'), '');
+});
+
 test('typed translation works in both directions without sharing meeting data or starting capture', async t => {
   const page = await openPanel(t);
   const phrase = 'Can I share my screen?';
@@ -448,8 +492,13 @@ test('typed translation works in both directions without sharing meeting data or
   await page.click('#translate-submit');
   const output = page.locator('#translate-output');
   assert.equal(await output.locator('p[lang="ja-Latn"]').innerText(), reading);
-  assert.equal(await output.locator('p[lang="ja"]').innerText(), japanese);
-  assert.equal(await output.locator('.copy:visible').count(), 2);
+  assert.equal(await output.locator('p').count(), 1);
+  assert.equal(await output.locator('.copy:visible').count(), 1);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
+  });
+  await output.getByRole('button', { name: 'Copy Rōmaji' }).click();
+  assert.equal(await page.evaluate(() => window.copied), reading);
 
   await page.selectOption('#translate-target', 'es');
   await page.fill('#translate-input', japanese);
@@ -465,8 +514,11 @@ test('typed translation works in both directions without sharing meeting data or
     ['session', 'local', 'sync'].map(area => chrome.storage[area].get(null)),
   )));
   for (const text of [phrase, japanese, reading, spanish]) assert.ok(!stored.includes(text));
-  await page.click('#translator .close');
-  await page.waitForFunction(() => !document.querySelector('#translate-input').value);
+  await page.click('#translate-close');
+  assert.ok(await page.isHidden('#translator'));
+  assert.equal(await page.inputValue('#translate-input'), '');
+  await page.click('#translate-open');
+  assert.equal(await page.inputValue('#translate-target'), 'ja');
   assert.equal(await output.textContent(), '');
   assert.equal(await page.inputValue('#notes'), 'Private notes');
 });

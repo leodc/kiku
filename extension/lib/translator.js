@@ -3,23 +3,28 @@ import { translate } from './translate.js';
 
 const byId = id => document.getElementById(id);
 
-// The dialog owns its request and text. It never reads or changes the meeting draft.
+// Typed text belongs to the footer and never becomes part of the meeting draft.
 export function textTranslator({ settings, appendLine }) {
-  const dialog = byId('translator');
+  const section = byId('translator');
+  const opener = byId('translate-open');
   const input = byId('translate-input');
   const target = byId('translate-target');
   const submit = byId('translate-submit');
   const addKey = byId('translate-settings');
+  const count = byId('translate-count');
   const error = byId('translate-error');
   const output = byId('translate-output');
   let pending;
 
   function refresh() {
+    input.placeholder = target.value === 'ja' ? 'Type a phrase…' : 'Type Japanese…';
     addKey.hidden = Boolean(settings.configured);
     submit.hidden = !settings.configured;
     submit.disabled = !settings.configured || !input.value.trim() || Boolean(pending);
-    submit.querySelector('span').textContent = pending ? 'Translating…' : 'Translate';
-    byId('translate-count').textContent = input.value.length;
+    submit.setAttribute('aria-busy', Boolean(pending));
+    submit.setAttribute('aria-label', pending ? 'Translating…' : 'Translate');
+    count.hidden = input.value.length < input.maxLength - 200;
+    count.textContent = input.value.length + ' / ' + input.maxLength;
   }
 
   function invalidate() {
@@ -31,22 +36,26 @@ export function textTranslator({ settings, appendLine }) {
     refresh();
   }
 
-  function open(live) {
-    byId('translate-live-hint').hidden = !live;
-    refresh();
-    dialog.showModal();
-    input.focus();
+  function reset() {
+    section.hidden = true;
+    opener.hidden = false;
+    opener.setAttribute('aria-expanded', 'false');
+    input.value = '';
+    target.value = 'ja';
+    invalidate();
   }
 
-  function clear() {
-    input.value = '';
-    invalidate();
+  function close() {
+    const restoreFocus = section.contains(document.activeElement) || document.activeElement === document.body;
+    reset();
+    if (restoreFocus) opener.focus({ preventScroll: true });
   }
 
   async function run() {
-    if (!dialog.open || submit.disabled) return;
+    if (section.hidden || submit.disabled) return;
     invalidate();
     const request = pending = new AbortController();
+    const language = target.value;
     refresh();
     try {
       const apiKey = await settings.getApiKey();
@@ -56,17 +65,16 @@ export function textTranslator({ settings, appendLine }) {
         throw new Error('Kiku removed a possible API key. Enter keys only in Settings.');
       }
       const result = await translate({
-        apiKey, target: target.value, text: input.value, signal: request.signal,
+        apiKey, target: language, text: input.value, signal: request.signal,
       });
-      if (request.signal.aborted || !dialog.open) return;
-      if (result.reading) appendLine(output, 'romaji', result.reading);
-      appendLine(output, target.value, result.translation);
-      output.scrollIntoView({ block: 'nearest' });
+      if (request.signal.aborted) return;
+      if (language === 'ja') appendLine(output, 'romaji', result.reading);
+      else appendLine(output, language, result.translation);
+      output.scrollTop = 0;
     } catch (cause) {
-      if (request.signal.aborted || !dialog.open) return;
+      if (request.signal.aborted) return;
       error.textContent = cause.message;
       error.hidden = false;
-      error.scrollIntoView({ block: 'nearest' });
     } finally {
       if (request === pending) {
         pending = null;
@@ -75,25 +83,29 @@ export function textTranslator({ settings, appendLine }) {
     }
   }
 
-  byId('translate-open').onclick = () => open(false);
-  byId('translate-live').onclick = () => open(true);
+  opener.onclick = () => {
+    opener.hidden = true;
+    opener.setAttribute('aria-expanded', 'true');
+    section.hidden = false;
+    refresh();
+    input.focus({ preventScroll: true });
+  };
+  byId('translate-close').onclick = close;
   target.onchange = () => {
-    input.placeholder = target.value === 'ja' ? 'Type in Spanish or English…' : 'Type in Japanese…';
     invalidate();
-    input.focus();
+    input.focus({ preventScroll: true });
   };
   input.oninput = invalidate;
   input.onkeydown = event => {
-    if (event.key !== 'Enter' || event.isComposing || !(event.metaKey || event.ctrlKey)) return;
+    if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
     event.preventDefault();
     run();
   };
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.isComposing && !section.hidden && !document.querySelector(':modal')) close();
+  });
   submit.onclick = run;
   addKey.onclick = () => settings.open(true);
-  dialog.onclose = clear;
-  window.addEventListener('pagehide', clear);
-  return {
-    keyChanged: invalidate,
-    reset() { clear(); dialog.close(); },
-  };
+  window.addEventListener('pagehide', reset);
+  return { keyChanged: invalidate, reset };
 }

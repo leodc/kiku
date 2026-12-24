@@ -160,19 +160,43 @@ async function transcribe(until, question) {
 async function translateWhileListening(until, question) {
   const probe = window.liveProbe;
   const get = id => document.getElementById(id);
-  get('translate-live').click();
+  const translator = get('translator');
+  const feed = get('feed');
+  const collapsed = translator.hidden && get('translate-open').checkVisibility();
+  // Simulate a longer transcript without sending extra turns to the service.
+  get('turns').style.paddingTop = '150vh';
+  feed.scrollTop = feed.scrollHeight;
+  await new Promise(requestAnimationFrame);
+  get('translate-open').click();
   get('translate-input').value = 'Thank you.';
   get('translate-input').dispatchEvent(new Event('input'));
   get('translate-submit').click();
-  await until(() => get('translate-output').childElementCount === 2, 'the typed translation');
+  const output = get('translate-output');
+  await until(() => output.querySelector('[data-field=romaji] .copy'), 'the typed translation');
   const manual = JSON.parse(probe.body.input);
+  await until(() => feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2, 'following the latest caption');
+  feed.scrollTop = 60;
+  await until(() => !get('latest').hidden, 'reading earlier captions');
   probe.send('turn-2', 'input_audio_buffer.committed');
   probe.send('turn-2', 'conversation.item.input_audio_transcription.completed', { transcript: question });
   await until(() => get('turns').lastChild.querySelector('.reading').textContent, 'a new reading');
-  const output = get('translate-output').innerText;
-  get('translator').close();
+  // Moving back to the conversation must leave the reading usable and the live controls accessible.
+  feed.focus({ preventScroll: true });
+  const bounds = translator.getBoundingClientRect();
+  const live = get('suggestion').hidden ? feed : get('suggestion');
+  const inline = {
+    collapsed, target: get('translate-target').value,
+    feedFocused: document.activeElement === feed,
+    modal: Boolean(document.querySelector(':modal')),
+    belowConversation: feed.clientHeight > 0 && live.getBoundingClientRect().bottom <= bounds.top,
+    visible: output.checkVisibility() && bounds.bottom <= innerHeight,
+    lines: Array.from(output.querySelectorAll('p'), line => [line.lang, line.textContent]),
+  };
+  get('translate-close').click();
+  await new Promise(requestAnimationFrame);
   return {
-    manual, output, state: get('status').dataset.state, channel: probe.channel.readyState,
+    manual, inline, closed: translator.hidden, scroll: feed.scrollTop,
+    state: get('status').dataset.state, channel: probe.channel.readyState,
     history: JSON.parse(probe.body.input).history,
     readingRequested: 'reading' in probe.body.text.format.schema.properties,
     reading: get('turns').lastChild.querySelector('.reading').innerText,
@@ -287,8 +311,12 @@ for (const [source, url] of [
 
     const manual = await panel(translateWhileListening, question);
     assert.deepEqual(manual.manual, { text: 'Thank you.' });
-    assert.match(manual.output, /ありがとうございます/);
-    assert.match(manual.output, /Arigatō/);
+    assert.deepEqual(manual.inline, {
+      collapsed: true, target: 'ja', feedFocused: true, modal: false,
+      belowConversation: true, visible: true, lines: [['ja-Latn', 'Arigatō gozaimasu.']],
+    });
+    assert.ok(manual.closed);
+    assert.equal(manual.scroll, 60);
     assert.equal(manual.state, 'live');
     assert.equal(manual.channel, 'open');
     assert.deepEqual(manual.history, [question]);

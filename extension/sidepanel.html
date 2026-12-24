@@ -42,7 +42,6 @@
     <header>
       <div class="wordmark"><img src="assets/mark.svg" width="31" height="31" alt="">Kiku</div>
       <div id="tools">
-        <button id="translate-open" class="pill" aria-haspopup="dialog"><svg><use href="#i-translate"/></svg>Translate</button>
         <button id="history-open" class="pill" aria-haspopup="dialog" hidden><svg><use href="#i-history"/></svg>History</button>
         <button id="help" class="icon" aria-label="How to use Kiku" title="How to use Kiku"><svg><use href="#i-help"/></svg></button>
       </div>
@@ -143,15 +142,34 @@
         <div id="reply" aria-live="polite"></div>
       </div>
       <p id="endMessage" class="error" role="alert" hidden></p>
-      <footer>
-        <div id="monitor">
-          <progress id="level" aria-label="Audio level" max="1" value="0"></progress>
-          <span id="origin">Tab audio only</span>
-          <button class="pill" id="translate-live" aria-haspopup="dialog" hidden><svg><use href="#i-translate"/></svg>Translate</button>
-        </div>
-        <button id="back" class="primary" hidden><svg><use href="#i-back"/></svg>Back to setup</button>
-      </footer>
+      <button id="back" class="primary" hidden><svg><use href="#i-back"/></svg>Back to setup</button>
     </section>
+
+    <footer id="quick-tools">
+      <div id="monitor" hidden>
+        <progress id="level" aria-label="Audio level" max="1" value="0"></progress>
+        <span id="origin">Tab audio only</span>
+      </div>
+      <button id="translate-open" class="pill" aria-controls="translator" aria-expanded="false">
+        <svg><use href="#i-translate"/></svg>Translate
+      </button>
+      <section id="translator" aria-label="Translate text" hidden>
+        <div id="translate-output" aria-live="polite"></div>
+        <p id="translate-error" class="error" role="alert" hidden></p>
+        <div class="translate-row">
+          <select id="translate-target" aria-label="Translate to" title="Translate to">
+            <option value="ja" aria-label="Japanese in rōmaji">Rōmaji</option>
+            <option value="es">Spanish</option>
+            <option value="en">English</option>
+          </select>
+          <textarea id="translate-input" rows="1" maxlength="2000" aria-label="Text to translate" aria-description="Enter sends this text to OpenAI. API charges apply. Shift+Enter adds a line." placeholder="Type a phrase…" autocomplete="off" spellcheck="false" enterkeyhint="send"></textarea>
+          <button id="translate-settings" class="icon" aria-label="Add API key" title="Add API key" aria-haspopup="dialog" hidden>Add key</button>
+          <button id="translate-submit" class="icon" aria-label="Translate" title="Translate with OpenAI (Enter) · API charges apply" disabled><svg><use href="#i-arrow"/></svg></button>
+          <button id="translate-close" class="icon" aria-label="Close translator" title="Close translator (Esc)"><svg><use href="#i-close"/></svg></button>
+        </div>
+        <span id="translate-count" class="counter" hidden></span>
+      </section>
+    </footer>
   </main>
 
   <template id="turn">
@@ -201,31 +219,6 @@
       <button class="pill close" autofocus>Cancel</button>
       <button class="pill" id="confirm-delete">Delete</button>
     </div>
-  </dialog>
-
-  <dialog id="translator" aria-labelledby="translator-title">
-    <div class="row">
-      <h2 id="translator-title">Translate text</h2>
-      <button class="icon close" aria-label="Close translator"><svg><use href="#i-close"/></svg></button>
-    </div>
-    <p id="translate-live-hint" class="hint" hidden>Listening continues while you translate.</p>
-    <div class="field row">
-      <label for="translate-target">Translate to</label>
-      <select id="translate-target">
-        <option value="ja">Japanese</option>
-        <option value="es">Spanish</option>
-        <option value="en">English</option>
-      </select>
-    </div>
-    <div class="notes-wrap">
-      <textarea id="translate-input" maxlength="2000" aria-label="Text to translate" placeholder="Type in Spanish or English…" autocomplete="off" spellcheck="false" autofocus></textarea>
-      <span class="counter"><span id="translate-count">0</span> / 2000</span>
-    </div>
-    <p class="hint">Only this text goes to OpenAI for translation. API charges apply.</p>
-    <button class="primary" id="translate-settings" aria-haspopup="dialog" hidden><svg><use href="#i-key"/></svg>Add API key</button>
-    <button class="primary" id="translate-submit" disabled><svg><use href="#i-translate"/></svg><span>Translate</span></button>
-    <p id="translate-error" class="error" role="alert" hidden></p>
-    <div id="translate-output" aria-live="polite"></div>
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
@@ -290,7 +283,8 @@
     <p>On the tab you want to hear, click the Kiku fox in Chrome’s toolbar or choose <b>Extensions → Kiku</b>. Do this even if the panel is open. Choose <b>Meeting</b> or <b>Video</b> in the banner and select Spanish or English. Add your OpenAI API key in <b>Settings</b>. API charges apply.</p>
     <p><b>Meeting</b> works with Google Meet. Review your aliases and notes. Ask participants for permission before you click <b>Start listening</b>. Check suggested replies before speaking, or click <b>Suggest</b> to request one.</p>
     <p><b>Video</b> adds live captions for Japanese speech on HTTPS sites. Click <b>Start translating</b> and play the video. Use audio you may share with OpenAI. Protected content may be silent. Kiku leaves your meeting profile and notes out of video translations.</p>
-    <p>Use <b>Translate</b> for typed text. Press Ctrl+Enter or ⌘+Enter to translate. In <b>Settings</b>, turn on Japanese or rōmaji to show them alongside captions.</p>
+    <p>In <b>Settings</b>, turn on Japanese or rōmaji to show them alongside captions.</p>
+    <p>Open <b>Translate</b> at the bottom to type a phrase. Press Enter to send it to OpenAI or Shift+Enter for a new line. API charges apply. Japanese results show only rōmaji. You can also translate Japanese into Spanish or English. Press Escape to close and clear the text.</p>
     <p>Kiku sends tab audio and text to OpenAI. It never uses your microphone. Pausing playback or switching tabs can leave capture running. Click <b>Stop</b> when finished.</p>
     <p>Restarting Chrome or reloading Kiku clears meeting drafts and session-only keys. To keep a key across updates, enable <b>Remember key on this device</b> in Settings. Only Meeting can save history, and only if enabled in Settings. Clear my data removes your key, settings, saved meetings and drafts across all windows in this Chrome profile.</p>
     <div class="row">

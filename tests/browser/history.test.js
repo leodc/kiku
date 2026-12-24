@@ -138,7 +138,7 @@ test('a key saved in Video authenticates a typed translation after restarting Ch
   await reopened.click('#translate-open');
   await reopened.fill('#translate-input', 'Thank you');
   await reopened.click('#translate-submit');
-  assert.equal(await reopened.innerText('#translate-output p[lang="ja"]'), 'ありがとう');
+  assert.equal(await reopened.innerText('#translate-output p[lang="ja-Latn"]'), 'Arigatō');
 });
 
 test('migrates aliases, requires opt-in and restores encrypted history after restarting Chromium', async t => {

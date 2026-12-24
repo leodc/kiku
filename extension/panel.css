@@ -70,7 +70,7 @@ header { padding: 0 var(--pad); height: clamp(57px, 8dvh, 74px); flex: none; }
 .wordmark { font-weight: 820; font-size: 25px; letter-spacing: -.06em; gap: 7px; }
 #tools { margin-right: -5px; gap: 6px; }
 #help svg { width: 21px; height: 21px; }
-#setup { padding: 0 var(--pad) 15px; }
+#setup { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--pad) 15px; scrollbar-width: thin; }
 .banner {
   position: relative; overflow: hidden; border-radius: 17px;
   background: #0b1830 url("assets/kiku.jpg") center center / cover no-repeat;
@@ -305,35 +305,54 @@ dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
 #version { margin: 0; }
 
 /* Typed translation */
-#translate-open, #translate-live { color: var(--rust); }
-#translate-open svg, #translate-live svg { width: 16px; height: 16px; }
-#tools .pill { white-space: nowrap; }
-#translate-live { margin-left: auto; }
-#translator { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
-#translator > .row:first-child {
-  position: sticky; top: -19px; margin-top: -19px; padding: 19px 0 10px;
-  background: white; z-index: 1; border-bottom: 1px solid #e7e9ee;
+#quick-tools {
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding-inline: var(--pad); border-top: 1px solid #ebecef;
 }
-#translator .close { margin-right: -5px; }
-#translate-live-hint { color: #14664e; }
+#back { flex: none; margin-block: 12px; }
+#translate-open { margin-left: auto; color: var(--rust); }
+#translate-open svg { width: 16px; height: 16px; }
+#translator { width: 100%; min-width: 0; color: var(--ink); font-size: 14px; }
+.translate-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px; border: 1px solid var(--line); border-radius: 14px;
+}
+.translate-row:focus-within { border-color: #9c9fac; box-shadow: 0 0 0 3px #19263b0e; }
 #translate-target {
-  background: #f6f7f9; border: 1px solid var(--line); color: var(--ink);
-  font: inherit; font-size: 13px; font-weight: 650; padding: 6px 9px; border-radius: 10px; cursor: pointer;
+  background: var(--light); border: 0; border-radius: 9px; height: 30px; color: var(--ink);
+  font: inherit; font-size: 12px; font-weight: 650; padding-inline: 5px 2px; cursor: pointer;
 }
-#translator .notes-wrap { margin-top: 12px; }
-#translate-input { height: clamp(82px, 13dvh, 145px); }
-#translator .hint { margin: 9px 0 15px; }
-#translator .primary { height: 44px; }
+#translate-input {
+  flex: 1; padding: 0 2px; resize: none; field-sizing: content;
+  height: auto; min-height: 1.5em; max-height: 3em; scrollbar-width: thin;
+}
+#translate-submit, #translate-settings { background: var(--accent); color: white; border-radius: 9px; }
+#translate-settings { width: auto; padding-inline: 8px; font-size: 12px; }
+#translate-submit:enabled:hover, #translate-settings:hover { background: var(--rust); }
 #translate-submit:disabled { cursor: default; }
-#translate-output:not(:empty) {
-  margin-top: 16px; background: #fff7ef; border: 1px solid #f4d7bf;
-  padding: 13px; border-radius: 13px;
+#translate-submit[aria-busy=true] { cursor: wait; }
+#translate-submit[aria-busy=true] svg { display: none; }
+#translate-submit[aria-busy=true]::after {
+  content: ""; width: 12px; height: 12px; border: 2px solid; border-right-color: transparent;
+  border-radius: 50%; animation: translate-wait .8s linear infinite;
 }
-#translate-output .line:first-child { margin-top: 0; }
-#translate-output h3, #translate-output p { margin-block: 0; }
-#translate-output p { margin-top: 4px; text-wrap: wrap; }
-#translate-output { scroll-margin-top: 66px; }
-#translate-output .line + .line { border-top: 1px solid #efdcca; padding-top: 12px; }
+@keyframes translate-wait { to { transform: rotate(1turn); } }
+#translate-output:not(:empty), #translate-error {
+  margin: 0 0 6px; padding: 8px 10px; max-height: clamp(56px, 14dvh, 105px);
+  overflow-y: auto; scrollbar-width: thin; border-radius: 11px; background: #fff7ef;
+}
+#translate-output .line { margin: 0; }
+#translate-output .line > div { min-width: 0; }
+#translate-output h3 { display: none; }
+#translate-output p { text-wrap: wrap; white-space: pre-wrap; }
+#translate-output .copy { position: sticky; top: 0; margin-block: -3px; }
+@media (max-height: 420px) {
+  #translate-input { max-height: 1.5em; }
+  #translate-output:not(:empty), #translate-error { max-height: 44px; }
+  #suggestion { max-height: clamp(48px, 100% - 115px, 50%); }
+  #suggestion .row { position: static; }
+}
+#tools .pill { white-space: nowrap; }
 @media (max-width: 421px) {
   #tools .pill { padding-inline: 8px; gap: 4px; }
 }

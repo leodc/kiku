@@ -21,6 +21,7 @@ const meetingPrivacy = byId('privacy').textContent;
 let draftKey;
 let current;
 let toastTimer;
+let followedScrollTop = 0;
 let guideRevision = 0;
 
 const settings = settingsMenu({
@@ -156,11 +157,14 @@ function elapsed(start) {
 }
 
 function nearBottom() {
-  return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 38;
+  // A scroll event from following the last caption may arrive after the footer
+  // grows again. Only a change in position can mean the reader scrolled away.
+  return feed.scrollTop === followedScrollTop || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 38;
 }
 
 function scrollDown() {
   feed.scrollTop = feed.scrollHeight;
+  followedScrollTop = feed.scrollTop;
   byId('latest').hidden = true;
 }
 
@@ -282,6 +286,9 @@ function release() {
 function reset(message) {
   release();
   current = null;
+  translator.reset();
+  byId('monitor').hidden = true;
+  byId('quick-tools').hidden = false;
   byId('controls').hidden = byId('meeting').hidden = true;
   byId('tools').hidden = byId('setup').hidden = false;
   byId('turns').replaceChildren();
@@ -300,7 +307,8 @@ function finish(reason) {
   showPartial('');
   setState('ended', 'Listening stopped');
   byId('monitor').hidden = true;
-  byId('translate-live-hint').hidden = true;
+  translator.reset();
+  byId('quick-tools').hidden = true;
   byId('back').hidden = false;
   byId('endMessage').hidden = !reason;
   byId('endMessage').textContent = reason || '';
@@ -400,7 +408,6 @@ async function start() {
 
 function clearPanel() {
   archive.reset();
-  translator.reset();
   meetingDraft = {};
   videoTarget = undefined;
   byId('source').value = 'meet';
@@ -476,11 +483,17 @@ async function initialize() {
   byId('stop').onclick = () => finish();
   byId('back').onclick = () => reset();
   byId('latest').onclick = scrollDown;
-  feed.onscroll = () => { byId('latest').hidden = nearBottom(); };
-  // Reflow may fire a scroll event before ResizeObserver gets notified.
-  window.addEventListener('resize', () => {
-    if (current && byId('latest').hidden) scrollDown();
-  });
+  feed.onscroll = () => {
+    const follow = nearBottom();
+    followedScrollTop = follow ? feed.scrollTop : null;
+    byId('latest').hidden = follow;
+  };
+  // Keep following new captions as the translator grows, unless the reader scrolled up.
+  function followLatest() {
+    if (current && nearBottom()) scrollDown();
+  }
+  window.addEventListener('resize', followLatest);
+  new ResizeObserver(followLatest).observe(byId('quick-tools'));
   window.addEventListener('pagehide', release);
   document.body.inert = false;
 }
