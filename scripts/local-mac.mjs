@@ -16,10 +16,11 @@ const output = join(root, 'artifacts/kiku-local');
 const host = 'com.kiku.local';
 const id = 'nddkikgmddooiopnomfhodbojkfjjegh';
 const localFiles = [
-  'background.js', 'engine.js', 'local.css', 'manifest.json', 'panel.js', 'pcm-worklet.js', 'sidepanel.html',
+  'background.js', 'local.css', 'manifest.json', 'panel.js', 'sidepanel.html',
 ];
 const sharedFiles = [
-  'lib/capture.js', 'assets/OFL.txt', 'assets/dm-sans-ext.woff2', 'assets/dm-sans.woff2',
+  'lib/capture.js', 'lib/local-engine.js', 'lib/pcm-worklet.js',
+  'assets/OFL.txt', 'assets/dm-sans-ext.woff2', 'assets/dm-sans.woff2',
   'assets/icon16.png', 'assets/icon32.png', 'assets/icon48.png', 'assets/icon128.png',
   'assets/kiku.jpg', 'assets/mark.svg',
 ];
@@ -71,7 +72,13 @@ function build() {
 
     // Do not remove a user's unrelated files when replacing a previous build.
     if (lstatSync(extension, { throwIfNoEntry: false })) {
-      assert.deepEqual(extensionFiles(extension), [...localFiles, ...sharedFiles].sort(),
+      // The original standalone prototype placed the engine files at the top level.
+      const expected = [...localFiles, ...sharedFiles].sort();
+      const original = expected.map(name => ({
+        'lib/local-engine.js': 'engine.js', 'lib/pcm-worklet.js': 'pcm-worklet.js',
+      })[name] ?? name).sort();
+      const files = extensionFiles(extension);
+      assert.ok(isDeepStrictEqual(files, expected) || isDeepStrictEqual(files, original),
         'Unexpected files in the existing build. Move the extension folder and try again.');
       renameSync(extension, previous);
     }

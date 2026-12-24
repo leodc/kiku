@@ -61,7 +61,7 @@ function request(message, signal, live) {
       signal?.throwIfAborted();
       if (stopped || source) throw new Error(audioError);
       try {
-        await context.audioWorklet.addModule(chrome.runtime.getURL('pcm-worklet.js'));
+        await context.audioWorklet.addModule(chrome.runtime.getURL('lib/pcm-worklet.js'));
         if (stopped || source) throw new Error(audioError);
         source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, 'kiku-pcm', { numberOfOutputs: 0 });

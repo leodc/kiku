@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { prepare, translate } from '../local/extension/engine.js';
+import { prepare, translate } from '../extension/lib/local-engine.js';
 
 function setup(t) {
   const controller = new AbortController();
@@ -57,7 +57,7 @@ test('waits for local readiness, taps only the supplied stream and stops forward
   const attach = await pending;
   const stream = {};
   await attach(stream, f.context);
-  assert.deepEqual(f.context.audioWorklet.addModule.mock.calls[0].arguments, ['chrome-extension://local/pcm-worklet.js']);
+  assert.deepEqual(f.context.audioWorklet.addModule.mock.calls[0].arguments, ['chrome-extension://local/lib/pcm-worklet.js']);
   assert.equal(f.context.createMediaStreamSource.mock.calls[0].arguments[0], stream);
   assert.equal(f.source.connect.mock.calls[0].arguments[0], f.node);
   const forward = f.node.port.onmessage;
@@ -166,7 +166,7 @@ for (const [name, interrupt] of [
   });
 }
 
-const worklet = readFileSync(new URL('../local/extension/pcm-worklet.js', import.meta.url), 'utf8');
+const worklet = readFileSync(new URL('../extension/lib/pcm-worklet.js', import.meta.url), 'utf8');
 for (const sampleRate of [44100, 48000]) {
   test('converts ' + sampleRate + ' Hz stereo buffers into 100 ms mono signed PCM frames without timing drift', () => {
     const frames = [];

@@ -22,8 +22,8 @@ test('builds a separate local extension with only capture, local UI and packaged
   assert.deepEqual(files, [
     'assets/OFL.txt', 'assets/dm-sans-ext.woff2', 'assets/dm-sans.woff2',
     'assets/icon16.png', 'assets/icon32.png', 'assets/icon48.png', 'assets/icon128.png',
-    'assets/kiku.jpg', 'assets/mark.svg', 'background.js', 'engine.js', 'lib/capture.js',
-    'local.css', 'manifest.json', 'panel.js', 'pcm-worklet.js', 'sidepanel.html',
+    'assets/kiku.jpg', 'assets/mark.svg', 'background.js', 'lib/capture.js',
+    'lib/local-engine.js', 'lib/pcm-worklet.js', 'local.css', 'manifest.json', 'panel.js', 'sidepanel.html',
   ].sort());
   const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest).sort(), [

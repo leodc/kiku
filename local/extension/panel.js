@@ -1,5 +1,5 @@
 import { captureTab, inspectCaptureTab } from './lib/capture.js';
-import { prepare, translate } from './engine.js';
+import { prepare, translate } from './lib/local-engine.js';
 
 const byId = id => document.getElementById(id);
 const feed = byId('feed');
