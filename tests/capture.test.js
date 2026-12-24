@@ -88,6 +88,33 @@ test('only captures active, accessible HTTPS Meet tabs after loading', async (t)
   assert.equal(getMediaStreamId.mock.callCount(), 0);
 });
 
+test('exposes Meet metadata only from the validated tab while capture is running', async t => {
+  const f = setup(t);
+  f.tab.title = 'Meet - abc-defg-hij';
+  const onMeetingTitle = t.mock.fn();
+  const capture = await f.start({ onMeetingTitle });
+  assert.deepEqual(capture.meetTab, { tabId: 42, room: 'abc-defg-hij' });
+  const update = f.tabs.onUpdated.emit;
+  update(41, { title: 'Another tab' }, f.tab);
+  update(42, { title: 'Late title' }, f.tab);
+  update(42, { title: 'Another room' }, { ...f.tab, url: 'https://meet.google.com/aaa-bbbb-ccc' });
+  update(42, { title: 'After stop' }, f.tab);
+  assert.deepEqual(onMeetingTitle.mock.calls.map(c => c.arguments), [
+    ['Meet - abc-defg-hij', 'abc-defg-hij'], ['Late title', 'abc-defg-hij'],
+  ]);
+});
+
+test('video never returns Meet metadata or a page title', async t => {
+  const f = setup(t);
+  f.tab.url = 'https://example.com/watch';
+  f.tab.title = 'A private video';
+  const onMeetingTitle = t.mock.fn();
+  const capture = await f.start({ source: 'video', onMeetingTitle });
+  f.tabs.onUpdated.emit(42, { title: 'New video title' }, f.tab);
+  assert.equal(capture.meetTab, undefined);
+  assert.equal(onMeetingTitle.mock.callCount(), 0);
+});
+
 test('accepts Meet room codes with account parameters and stops when the room changes', async t => {
   const f = setup(t);
   f.tab.url = 'https://meet.google.com/abc-mnop-xyz/?authuser=1';

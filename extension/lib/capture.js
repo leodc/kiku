@@ -78,7 +78,7 @@ export async function inspectCaptureTab(mode) {
 }
 
 // Recheck at Start. A previous setup check never authorizes a later capture.
-export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel }) {
+export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel, onMeetingTitle }) {
   signal?.throwIfAborted();
   const { tab, selectedId, error } = await inspectCaptureTab(mode);
   signal?.throwIfAborted();
@@ -144,6 +144,8 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
     if (change.url) lastUrl = change.url;
     if (!sameItem || (change.status === 'loading' && !videoUpdate)) {
       finish(`The ${name} page changed, so Kiku stopped listening.`);
+    } else if (mode === 'meet' && current && ready && change.title) {
+      onMeetingTitle?.(change.title, selectedId);
     }
   }
 
@@ -187,7 +189,9 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
     }
     timer = monitorLevel(source, onLevel);
     ready = true;
-    return { stream, audioContext, stop };
+    const meetTab = mode === 'meet' ? { tabId, room: selectedId } : undefined;
+    if (meetTab && current.tab.title) onMeetingTitle?.(current.tab.title, selectedId);
+    return { stream, audioContext, stop, meetTab };
   } catch (error) {
     stop();
     signal?.throwIfAborted();

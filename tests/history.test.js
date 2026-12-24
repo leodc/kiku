@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings } from '../extension/lib/history.js';
+import { meetingTitle, recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings } from '../extension/lib/history.js';
 import { InvalidEnvelopeError, seal, unseal } from '../extension/lib/vault.js';
 
 // Node 22 lacks Web Locks. Each named queue mirrors the exclusive locks used by the panels.
@@ -119,6 +119,41 @@ test('history redacts credential-shaped text in Japanese and suppresses unusable
   assert.equal(record.turns[0].reply.romaji, '');
 });
 
+test('Meet titles keep descriptive text and omit room links, codes and credentials', () => {
+  assert.equal(meetingTitle('  Meet -  朝会   第2週  '), '朝会 第2週');
+  assert.equal(meetingTitle('Sprint planning – Google Meet'), 'Sprint planning');
+  assert.equal(meetingTitle('Meet - Meet-up'), 'Meet-up');
+  assert.equal(meetingTitle('Meet - End-to-end review', '', 'a-b-c'), 'End-to-end review');
+  assert.equal(meetingTitle('Meet - Release A-B-C', '', 'a-b-c'), '');
+  assert.equal(meetingTitle('Google Meet | Delivery\u202e\nreview'), 'Delivery review');
+  for (const title of [
+    null, 42, {}, '', 'Google Meet', 'Meet - Meeting', 'abc-defg-hij', 'Review | ABC-DEFG-HIJ',
+    'https://example.org/private', 'example.org/private', 'meet.google.com/lookup/private', 'person@example.org',
+    'Meet - sk-synthetic-key-for-history', 'ek_synthetic-token-for-history', 'x'.repeat(161),
+  ]) {
+    assert.equal(meetingTitle(title), '');
+    assert.ok(!Object.hasOwn(meeting({ title }), 'title'));
+  }
+  const apiKey = 'fake-key-for-history';
+  assert.ok(!Object.hasOwn(meeting({ title: 'Review ' + apiKey, apiKey }), 'title'));
+});
+
+test('encrypted history stores optional titles and speaker numbers without participant identifiers', async () => {
+  const data = storage();
+  const speakers = [1, 2, 1, 10000, 10001, -1, 0, 1.5, '1', 'private-id', null];
+  const turns = speakers.map(speaker => ({
+    ...turn, speaker, participantId: 'private-id', speakerName: 'private-name', color: 'private-color',
+  }));
+  const record = meeting({ title: 'Meet - Sprint planning', turns });
+  assert.equal(record.title, 'Sprint planning');
+  assert.deepEqual(record.turns.slice(0, 4).map(item => item.speaker), [1, 2, 1, 10000]);
+  assert.ok(record.turns.slice(4).every(item => !Object.hasOwn(item, 'speaker')));
+  assert.doesNotMatch(JSON.stringify(record), /private/);
+  assert.equal(await saveMeeting(record), true);
+  assert.doesNotMatch(JSON.stringify(data), /Sprint planning|speaker|元気/);
+  assert.deepEqual(await listMeetings(), [record]);
+});
+
 test('history preserves the reply language and never restores an imitation reading or a draft', () => {
   const ja = '昨日の夜、もう追加しました。';
   const en = 'I already added it last night.';
@@ -191,7 +226,7 @@ test('deleting one recording blocks already queued updates without affecting a s
   const current = meeting({ startedAt: Date.now() - 1000 });
   await Promise.all([saveMeeting(old), otherPanel.saveMeeting(current)]);
   const deleting = otherPanel.deleteMeeting(old.id);
-  const stale = saveMeeting({ ...old, turns: [...old.turns, turn] });
+  const stale = saveMeeting({ ...old, title: 'Late title', turns: [...old.turns, turn] });
   await deleting;
   assert.equal(await stale, false);
   assert.equal(await otherPanel.saveMeeting(old), false);

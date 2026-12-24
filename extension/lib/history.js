@@ -1,5 +1,6 @@
 import { captionReading, replyReading, sourceLanguage } from './interpret.js';
-import { redactSecrets } from './secrets.js';
+import { speakerNumber } from './meet-speakers.js';
+import { containsSecret, redactSecrets } from './secrets.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
 const prefix = 'meeting:';
@@ -11,6 +12,21 @@ const encoder = new TextEncoder();
 const bytes = value => encoder.encode(JSON.stringify(value)).length;
 const validId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id) && !/^(?:sk-|ek_)/.test(id);
 const clean = value => typeof value === 'string' ? redactSecrets(value.trim()) : '';
+
+// Meet may use the room code or URL in place of a human-readable title.
+// Keep that information and accidental credentials out of the archive.
+export function meetingTitle(value, apiKey = '', room = '') {
+  if (typeof value !== 'string' || value.length > 512 || containsSecret(value, apiKey)) return '';
+  const title = value.replace(/[\p{Bidi_Control}\u200b\ufeff]/gu, '').replace(/\s+/gu, ' ').trim()
+    .replace(/^(?:Google )?Meet(?: -|- | ?[–—|:])/i, '')
+    .replace(/(?: -|- |[–—|:] ?)(?:Google )?Meet$/i, '').trim();
+  if (!title || title.length > 160 || containsSecret(title, apiKey)) return '';
+  if (/^(?:(?:google )?meet|(?:untitled |video |instant )?meeting|google meet meeting|ビデオ会議)$/i.test(title)) return '';
+  if (room && title.toLowerCase().includes(room.toLowerCase())) return '';
+  if (/\b[a-z]{3}-[a-z]{4}-[a-z]{3}\b|meet\.google\.com/i.test(title)) return '';
+  if (/:\/\/|www\.|\.[a-z]{2,}[/?#]|mailto:|@|\[redacted\]/i.test(title)) return '';
+  return title;
+}
 
 // Copy only completed turns. A live turn can contain DOM nodes, internal history,
 // and errors. A session also contains notes and a credential.
@@ -28,6 +44,7 @@ function snapshot(turn) {
   const romaji = reading.includes('[redacted]') ? '' : replyReading(reading, meaning);
   return {
     time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
+    ...(speakerNumber(turn.speaker) && { speaker: turn.speaker }),
     ...(source && { sourceLanguage: source }),
     text, translation, reading: captionReading(clean(turn.reading), text, source), addressed: turn.addressed === true,
     reply: ja && meaning ? { [language]: meaning, ja, romaji } : null,
@@ -41,6 +58,8 @@ export function recordMeeting(session) {
       !['es', 'en'].includes(target) || !Array.isArray(turns)) return null;
 
   const record = { id, source: 'meet', startedAt, target, turns: [], truncated: session.truncated === true };
+  const title = meetingTitle(session.title, session.apiKey);
+  if (title) record.title = title;
   let size = bytes(record);
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = snapshot(turns[i]);
