@@ -1,3 +1,5 @@
+import { containsSecret, redactPartial, redactSecrets } from './secrets.js';
+
 const model = 'gpt-live-transcribe';
 const interrupted = 'Transcription was interrupted. Start listening again.';
 
@@ -26,7 +28,8 @@ async function post(path, token, contentType, body, signal) {
 
 async function negotiate(peer, apiKey, keywords, signal) {
   const hints = keywords.filter(word => typeof word === 'string' && !/[<>\r\n]/.test(word))
-    .map(word => word.trim()).filter(word => word && word.length <= 64).slice(0, 20);
+    .map(word => word.trim())
+    .filter(word => word && word.length <= 64 && !containsSecret(word, apiKey)).slice(0, 20);
   const transcription = { model, languages: ['ja'], delay: 'low' };
   if (hints.length) transcription.keywords = hints;
   const session = {
@@ -70,7 +73,7 @@ function finalItems({ id, final, speaker, segments }) {
 
 // The ordered channel acknowledges commits in speaking order. Transcripts
 // may arrive before their acknowledgement or finish in a different order.
-function transcriptEvents({ onPartial, onFinal, onItem, onPause }, noteSpeech) {
+function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteSpeech) {
   const unacknowledged = [];
   const commits = [];
   const items = new Map();
@@ -92,6 +95,7 @@ function transcriptEvents({ onPartial, onFinal, onItem, onPause }, noteSpeech) {
 
   function receive(event) {
     const id = event.item_id;
+    const speaker = redactSecrets(event.speaker, apiKey);
     if (!id || finished.has(id)) return;
     const item = items.get(id) ?? { id, text: '', segments: [], events: new Set() };
     if (event.event_id && item.events.has(event.event_id)) return;
@@ -108,19 +112,19 @@ function transcriptEvents({ onPartial, onFinal, onItem, onPause }, noteSpeech) {
         if (!item.commit && !unacknowledged.length) noteSpeech();
         break;
       case 'conversation.item.input_audio_transcription.segment':
-        if (!event.speaker || !event.text?.trim()) return;
-        item.segments.push({ start: event.start, speaker: event.speaker, text: event.text.trim() });
+        if (!speaker || !event.text?.trim()) return;
+        item.segments.push({ start: event.start, speaker, text: redactSecrets(event.text.trim(), apiKey) });
         break;
       case 'conversation.item.input_audio_transcription.completed':
         if (item.final !== undefined) return;
-        item.final = event.transcript.trim();
-        if (event.speaker) item.speaker = event.speaker;
+        item.final = redactSecrets(event.transcript.trim(), apiKey);
+        if (speaker) item.speaker = speaker;
         break;
       default:
         return;
     }
     if (event.event_id) item.events.add(event.event_id);
-    item.speaker ??= event.speaker;
+    item.speaker ??= speaker;
     items.set(id, item);
 
     while (commits.length && commits[0].final !== undefined) {
@@ -137,11 +141,17 @@ function transcriptEvents({ onPartial, onFinal, onItem, onPause }, noteSpeech) {
 
     // Only the first unresolved item can update the active meeting card.
     const head = commits[0] ?? items.values().next().value;
-    if (onItem && head?.text && head.final === undefined && head.text !== head.preview) {
-      head.preview = head.text;
-      onItem({ id: head.id, text: head.text, final: false, speaker: head.speaker });
+    if (onItem && head?.text && head.final === undefined) {
+      const text = redactPartial(head.text, apiKey);
+      if (text && text !== head.preview) {
+        head.preview = text;
+        onItem({ id: head.id, text, final: false, speaker: head.speaker });
+      }
     }
-    onPartial?.(Array.from(items.values(), part => part.final ?? part.text).join(''));
+    if (onPartial) {
+      const parts = Array.from(items.values(), part => part.final ?? redactPartial(part.text, apiKey));
+      onPartial(redactPartial(parts.join(''), apiKey));
+    }
   }
 
   return { receive, commit, pause };
@@ -253,7 +263,7 @@ export async function startTranscription({
         if (['failed', 'closed'].includes(peer.connectionState)) fail();
       };
       channel.onclose = channel.onerror = () => fail();
-      const events = transcriptEvents({ onPartial, onFinal, onItem, onPause }, () => detector?.noteSpeech());
+      const events = transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, () => detector?.noteSpeech());
       channel.onopen = () => {
         if (controller.signal.aborted) return;
         clearTimeout(timeout);

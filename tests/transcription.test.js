@@ -272,3 +272,36 @@ test('speaker segments split corrected text only at aligned speaker changes with
   assert.notEqual(items[0].id, items[1].id);
   assert.deepEqual(f.final, ['どうですか？ はい。']);
 });
+
+test('filters credentials from transcription hints and ordered partial and final captions', async t => {
+  const f = setup(t);
+  const apiKey = 'configured.offline';
+  const other = 'sk-' + 'proj-synthetic_sample';
+  const items = [];
+  await f.start({ apiKey, keywords: [apiKey, '鍵' + other, 'ミナ', 'DEV-23'], onItem: item => items.push(item) });
+  const [, init] = f.http.mock.calls[0].arguments;
+  assert.equal(init.headers.Authorization, 'Bearer ' + apiKey);
+  assert.deepEqual(JSON.parse(init.body).session.audio.input.transcription.keywords, ['ミナ', 'DEV-23']);
+  f.emit(committed, 'a');
+  f.emit(delta, 'a', { delta: '鍵sk-proj-' });
+  f.emit(delta, 'a', { delta: 'synthetic_sampleとconfig' });
+  f.emit(delta, 'a', { delta: 'ured.offline' });
+  f.emit(completed, 'a', { transcript: '鍵' + other + 'と' + apiKey, speaker: apiKey });
+  assert.doesNotMatch(JSON.stringify([items, f.partial, f.final]), /sk-|proj-|synthetic|config/);
+  assert.equal(items.at(-1).speaker, '[redacted]');
+  assert.equal(items.at(-1).text, '鍵[redacted]と[redacted]');
+  assert.deepEqual(f.final, [items.at(-1).text]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('redacts each video preview before joining adjacent items', async t => {
+  const f = setup(t);
+  await f.start({ source: 'video' });
+  f.emit(committed, 'one');
+  f.emit(delta, 'one', { delta: 'QA' });
+  f.emit(committed, 'two');
+  f.emit(delta, 'two', { delta: 'sk-proj-' });
+  f.emit(delta, 'two', { delta: 'synthetic_sample' });
+  assert.equal(f.partial.at(-1), 'QA[redacted]');
+  assert.doesNotMatch(f.partial.join(' '), /sk-|proj-|synthetic/);
+});

@@ -118,3 +118,42 @@ test('cancels a stalled stream on abort or timeout without additional captions',
     assert.deepEqual(updates, ['H']);
   }
 });
+
+test('only the authorization header receives the key, including nested meeting data and reply outputs', async t => {
+  const apiKey = 'configured.offline';
+  const other = 'sk-' + 'proj-synthetic_sample';
+  const input = { names: [other], context: apiKey, text: '確認' + other + 'です', history: [apiKey, 'QA-123'] };
+  const text = JSON.stringify({
+    translation: '確認' + other, reason: apiKey, addressed: true,
+    reply: { ja: other, romaji: apiKey, es: 'Hola' },
+  }).replaceAll('sk-', '\\u0073k-');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+  }));
+  const data = await requestTranslation({ ...request, input, apiKey });
+  const [, init] = fetch.mock.calls[0].arguments;
+  assert.equal(init.headers.Authorization, 'Bearer ' + apiKey);
+  assert.deepEqual(JSON.parse(JSON.parse(init.body).input), {
+    names: ['[redacted]'], context: '[redacted]', text: '確認[redacted]です', history: ['[redacted]', 'QA-123'],
+  });
+  assert.deepEqual(JSON.parse(data.output[0].content[0].text), {
+    translation: '確認[redacted]', reason: '[redacted]', addressed: true,
+    reply: { ja: '[redacted]', romaji: '[redacted]', es: 'Hola' },
+  });
+  assert.equal(input.context, apiKey);
+});
+
+test('streamed and completed captions redact keys split across escaped JSON deltas', async t => {
+  const send = openStream(t);
+  const updates = [];
+  const apiKey = 'configured.offline';
+  const pending = requestTranslation({ ...request, apiKey, onTranslation: text => updates.push(text) });
+  const text = '{"translation":"Hi \\u0073k-proj-synthetic_sample ' + apiKey + '"}';
+  const response = { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] };
+  send(delta('{"translation":"Hi \\u0073') + delta('k-proj-') + delta('synthetic_') + delta('sample config') +
+    delta('ured.offline"}') + frame({ type: 'response.completed', response }));
+  const data = await pending;
+  assert.doesNotMatch(updates.join(' '), /sk-|proj-|synthetic|config/);
+  assert.equal(updates.at(-1), 'Hi [redacted] [redacted]');
+  assert.equal(JSON.parse(data.output[0].content[0].text).translation, updates.at(-1));
+});

@@ -13,7 +13,7 @@ const approved = [
   'assets/icon16.png', 'assets/icon32.png', 'assets/icon48.png', 'assets/icon128.png',
   'assets/kiku.jpg', 'assets/mark.svg',
   'lib/capture.js', 'lib/conversation.js', 'lib/credentials.js', 'lib/history.js', 'lib/interpret.js',
-  'lib/meeting-history.js', 'lib/responses.js', 'lib/settings.js', 'lib/transcription.js',
+  'lib/meeting-history.js', 'lib/responses.js', 'lib/secrets.js', 'lib/settings.js', 'lib/transcription.js',
   'lib/translate.js', 'lib/translator.js', 'lib/vault.js',
 ].sort();
 

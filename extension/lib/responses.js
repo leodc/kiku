@@ -1,3 +1,5 @@
+import { redactPartial, redactSecrets } from './secrets.js';
+
 function apiError(status) {
   if (status === 401) return 'OpenAI rejected your API key. Check it in Settings.';
   if (status === 403 || status === 404) return 'Check that your project has access to GPT-5.4 mini.';
@@ -8,7 +10,7 @@ function apiError(status) {
 
 // Live schemas put translation first. Decode only that JSON string. A
 // trailing escape or half of a surrogate pair must wait for the next delta.
-function captionPreview(onTranslation) {
+function captionPreview(onTranslation, apiKey) {
   let prefix = '';
   let last = '';
   let finished = false;
@@ -28,6 +30,7 @@ function captionPreview(onTranslation) {
     } catch {
       return;
     }
+    text = finished ? redactSecrets(text, apiKey) : redactPartial(text, apiKey);
     // A closing quote may arrive on its own. Let the card replace its
     // previous wording as soon as the new translation field is complete.
     if (text && (text !== last || finished)) {
@@ -39,8 +42,8 @@ function captionPreview(onTranslation) {
 
 class InterruptedStream extends Error {}
 
-async function readStream(body, signal, onTranslation) {
-  const preview = captionPreview(onTranslation);
+async function readStream(body, signal, onTranslation, apiKey) {
+  const preview = captionPreview(onTranslation, apiKey);
   const reader = body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true }), { signal }).getReader();
   let buffer = '';
   try {
@@ -80,6 +83,7 @@ async function readStream(body, signal, onTranslation) {
 export async function requestTranslation({ apiKey, input, instructions, format, signal, onTranslation }) {
   signal?.throwIfAborted();
   if (typeof apiKey !== 'string' || !apiKey.trim()) throw new Error('Add your OpenAI API key in Settings.');
+  const redact = (_, value) => redactSecrets(value, apiKey);
   const stream = typeof onTranslation === 'function';
   const timeout = AbortSignal.timeout(20_000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -99,13 +103,13 @@ export async function requestTranslation({ apiKey, input, instructions, format, 
         store: false,
         ...(stream && { stream }),
         instructions,
-        input: JSON.stringify(input),
+        input: JSON.stringify(input, redact),
         text: { format },
       }),
     });
     if (response.ok) {
       const events = response.headers.get('content-type')?.startsWith('text/event-stream');
-      data = stream && events ? await readStream(response.body, requestSignal, onTranslation) : await response.json();
+      data = stream && events ? await readStream(response.body, requestSignal, onTranslation, apiKey) : await response.json();
     }
     requestSignal.throwIfAborted();
   } catch (error) {
@@ -115,5 +119,18 @@ export async function requestTranslation({ apiKey, input, instructions, format, 
     throw new Error('Kiku couldn’t get a translation from OpenAI. Check your internet connection.');
   }
   if (!response.ok) throw new Error(apiError(response.status));
+  // Structured output is itself a JSON string. Decode it before filtering
+  // so escaped characters cannot expose a key in captions or copied replies.
+  for (const item of Array.isArray(data?.output) ? data.output : []) {
+    if (!Array.isArray(item?.content)) continue;
+    for (const part of item.content) {
+      if (part?.type !== 'output_text') continue;
+      try {
+        part.text = JSON.stringify(JSON.parse(part.text), redact);
+      } catch {
+        throw new Error('Kiku couldn’t read the translation from OpenAI.');
+      }
+    }
+  }
   return data;
 }
