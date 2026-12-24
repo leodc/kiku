@@ -1,4 +1,4 @@
-import { listMeetings, saveMeeting, deleteMeeting, clearMeetings } from './history.js';
+import { listMeetings, saveMeeting, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
 
 const byId = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -20,6 +20,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
   let records = [];
   let active;
   let recording;
+  let revision = 0;
 
   function fail() {
     error.hidden = false;
@@ -98,15 +99,36 @@ export function meetingHistory({ settings, appendLine, toast }) {
     byId('history-back').focus();
   }
 
+  function clearView() {
+    revision++;
+    confirm.close();
+    records = [];
+    active = undefined;
+    search.value = '';
+    list.replaceChildren();
+    turns.replaceChildren();
+    byId('history-date').textContent = '';
+    byId('history-detail').hidden = byId('history-back').hidden = true;
+    byId('history-home').hidden = byId('history-clear').hidden = true;
+    error.hidden = true;
+  }
+
+  function reset() {
+    recording = undefined;
+    clearView();
+    dialog.close();
+  }
+
   async function refresh() {
+    const request = ++revision;
     error.hidden = true;
     try {
       const result = await listMeetings();
-      if (!dialog.open) return;
+      if (!dialog.open || request !== revision) return;
       records = result;
       showList();
     } catch {
-      fail();
+      if (dialog.open && request === revision) fail();
     }
   }
 
@@ -118,16 +140,12 @@ export function meetingHistory({ settings, appendLine, toast }) {
   function mount() {
     byId('history-open').hidden = false;
     byId('history-open').onclick = () => {
+      clearView();
       dialog.showModal();
       refresh();
     };
     dialog.onclose = () => {
-      records = [];
-      active = undefined;
-      search.value = '';
-      list.replaceChildren();
-      turns.replaceChildren();
-      byId('history-detail').hidden = true;
+      if (!dialog.open) clearView();
     };
     byId('history-settings').onclick = () => {
       dialog.close();
@@ -138,21 +156,28 @@ export function meetingHistory({ settings, appendLine, toast }) {
     search.oninput = showList;
     byId('history-clear').onclick = byId('history-delete').onclick = askDelete;
     byId('confirm-delete').onclick = async () => {
-      confirm.close();
+      if (!dialog.open || !confirm.open) return;
+      const id = active?.id;
+      clearView();
+      const request = revision;
       try {
-        if (active) await deleteMeeting(active.id);
+        if (id) await deleteMeeting(id);
         else await clearMeetings();
-        search.value = '';
-        await refresh();
-      } catch { fail(); }
+        if (dialog.open && request === revision) await refresh();
+      } catch {
+        if (dialog.open && request === revision) fail();
+      }
     };
     chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'session' && recording && wasDeleted(recording, changes.historyBarrier?.newValue)) {
+        recording = undefined;
+      }
       if (area !== 'local') return;
       // Deleting a meeting in another window must also stop further saves here.
       if (recording && changes['meeting:' + recording.id]?.oldValue &&
           !changes['meeting:' + recording.id].newValue) recording = undefined;
       if (dialog.open && Object.keys(changes).some(key => key.startsWith('meeting:') && !changes[key].newValue)) {
-        confirm.close();
+        clearView();
         refresh();
       }
     });
@@ -174,5 +199,9 @@ export function meetingHistory({ settings, appendLine, toast }) {
     saveMeeting(recording).catch(() => toast('Couldn’t save meeting history.'));
   }
 
-  return { mount, begin, track, end() { recording = undefined; }, clear: clearMeetings };
+  return {
+    mount, begin, track, reset,
+    end() { recording = undefined; },
+    clear() { reset(); return clearMeetings(); },
+  };
 }

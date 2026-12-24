@@ -50,7 +50,11 @@ globalThis.indexedDB = {
 
 function storage() {
   const data = { profile: { saveHistory: true }, unrelated: 42 };
-  globalThis.chrome = { storage: { local: {
+  const memory = {};
+  globalThis.chrome = { storage: { session: {
+    async get(key) { return structuredClone({ [key]: memory[key] }); },
+    async set(changes) { Object.assign(memory, structuredClone(changes)); },
+  }, local: {
     async get(key) { return structuredClone(key ? { [key]: data[key] } : data); },
     async set(changes) { Object.assign(data, structuredClone(changes)); },
     async remove(keys) { for (const key of [keys].flat()) delete data[key]; },
@@ -102,6 +106,19 @@ test('only completed Meet turns and explicitly selected fields enter a snapshot'
   assert.equal(meeting({ turns: [{ ...turn, text: 'sk-fake-api-key-for-tests' }] }).turns[0].text, '[redacted]');
 });
 
+test('history redacts credential-shaped text in Japanese and suppresses unusable reply readings', () => {
+  const token = 'ek_synthetic-token-for-history';
+  const key = 'sk-synthetic-key-for-history';
+  assert.equal(meeting({ id: token }), null);
+  const record = meeting({ turns: [{
+    ...turn, text: '開始' + token + '終了', translation: 'Translation ' + key, reading: token,
+    reply: { es: 'Respuesta ' + token, ja: key, romaji: 'Kana ' + key },
+  }] });
+  assert.doesNotMatch(JSON.stringify(record), /synthetic/);
+  assert.equal(record.turns[0].text, '開始[redacted]終了');
+  assert.equal(record.turns[0].reply.romaji, '');
+});
+
 test('history preserves the reply language and never restores an imitation reading or a draft', () => {
   const ja = '昨日の夜、もう追加しました。';
   const en = 'I already added it last night.';
@@ -147,6 +164,43 @@ test('incremental saves preserve concurrent meetings, and deletion leaves unrela
   assert.deepEqual(await listMeetings(), [b]);
   await clearMeetings();
   assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+});
+
+test('deleting one recording blocks already queued updates without affecting a second panel', async () => {
+  storage();
+  const otherPanel = await import('../extension/lib/history.js?other-window');
+  const old = meeting({ startedAt: Date.now() - 2000 });
+  const current = meeting({ startedAt: Date.now() - 1000 });
+  await Promise.all([saveMeeting(old), otherPanel.saveMeeting(current)]);
+  const deleting = otherPanel.deleteMeeting(old.id);
+  const stale = saveMeeting({ ...old, turns: [...old.turns, turn] });
+  await deleting;
+  assert.equal(await stale, false);
+  assert.equal(await otherPanel.saveMeeting(old), false);
+  const updated = { ...current, turns: [...current.turns, turn] };
+  assert.equal(await otherPanel.saveMeeting(updated), true);
+  assert.deepEqual(await listMeetings(), [updated]);
+});
+
+test('a clear stops existing recordings and pending first saves while allowing a new call', async t => {
+  const data = storage();
+  const otherPanel = await import('../extension/lib/history.js?another-window');
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const saved = meeting({ startedAt: now - 1000 });
+  await saveMeeting(saved);
+  const pending = meeting();
+  const clearing = otherPanel.clearMeetings();
+  const firstSave = saveMeeting(pending);
+  await clearing;
+  assert.equal(await firstSave, false);
+  assert.equal(await saveMeeting(saved), false);
+  assert.deepEqual(await listMeetings(), []);
+  assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+  now++;
+  const next = meeting();
+  assert.equal(await saveMeeting(next), true);
+  assert.deepEqual(await otherPanel.listMeetings(), [next]);
 });
 
 test('expired, corrupt, and misplaced ciphertext is pruned without losing valid meetings', async t => {

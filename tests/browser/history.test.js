@@ -73,6 +73,48 @@ async function entries(page, count) {
   return page.locator('#history-list button');
 }
 
+test('a late history read cannot repopulate the dialog after another panel clears it', async t => {
+  const page = await temporaryProfile(t)({ saveHistory: true });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
+  assert.equal(await saveTestMeeting(page), true);
+  // Hold one completed read after its lock is released so deletion can run.
+  await page.evaluate(() => {
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = async (name, ...args) => {
+      if (name !== 'kiku-meeting-history') return request(name, ...args);
+      navigator.locks.request = request;
+      const result = await request(name, ...args);
+      await new Promise(resolve => { window.releaseOldRead = resolve; });
+      return result;
+    };
+  });
+  await page.click('#history-open');
+  await page.waitForFunction(() => Boolean(window.releaseOldRead));
+  await page.click('#history .close');
+  await page.click('#history-open');
+  await (await entries(page, 1)).first().click();
+  await page.click('#history-delete');
+  assert.ok(await page.isVisible('#history-confirm'));
+
+  await other.click('#history-open');
+  await entries(other, 1);
+  await other.click('#history-clear');
+  await other.click('#confirm-delete');
+  await page.waitForSelector('#history-confirm', { state: 'hidden' });
+  await page.waitForSelector('#history-list .history-empty');
+  await page.evaluate(async () => {
+    window.releaseOldRead();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  assert.equal(await page.locator('#history-list button').count(), 0);
+  assert.equal(await page.textContent('#history-turns'), '');
+  assert.equal(await page.textContent('#history-date'), '');
+  assert.equal(await saveTestMeeting(page), false);
+  assert.deepEqual(await savedIds(other), []);
+});
+
 test('a key saved in Video authenticates a typed translation after restarting Chromium', async t => {
   const openPanel = temporaryProfile(t);
   const page = await openPanel();

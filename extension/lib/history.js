@@ -1,4 +1,5 @@
 import { replyReading } from './interpret.js';
+import { redactSecrets } from './secrets.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
 const prefix = 'meeting:';
@@ -8,8 +9,8 @@ const maxBytes = 5 * 1024 * 1024;
 const maxMeetingBytes = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 const bytes = value => encoder.encode(JSON.stringify(value)).length;
-const validId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id) && !id.startsWith('sk-');
-const clean = value => typeof value === 'string' ? value.trim().replace(/\bsk-[\w-]{12,}/g, '[redacted]') : '';
+const validId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id) && !/^(?:sk-|ek_)/.test(id);
+const clean = value => typeof value === 'string' ? redactSecrets(value.trim()) : '';
 
 // Copy only completed turns. A live turn can contain DOM nodes, internal history,
 // and errors. A session also contains notes and a credential.
@@ -22,7 +23,8 @@ function snapshot(turn) {
   const language = clean(turn.reply?.en) ? 'en' : 'es';
   const meaning = clean(turn.reply?.[language]);
   const ja = clean(turn.reply?.ja);
-  const romaji = replyReading(clean(turn.reply?.romaji), meaning);
+  const reading = clean(turn.reply?.romaji);
+  const romaji = reading.includes('[redacted]') ? '' : replyReading(reading, meaning);
   return {
     time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
     text, translation, reading: clean(turn.reading), addressed: turn.addressed === true,
@@ -98,12 +100,20 @@ export function listMeetings() {
   return locked(readAndPrune);
 }
 
+// A panel can queue a write before another window's deletion notification
+// arrives. Check under the same lock as delete/clear, even for the first save.
+// Only open sessions can have late writes. Keep no deletion log on disk.
+export function wasDeleted(record, barrier) {
+  return record.startedAt <= (barrier?.clearedAt ?? 0) || Boolean(barrier?.deleted?.includes(record.id));
+}
+
 export async function saveMeeting(record) {
   const safe = recordMeeting(record);
   if (!safe || safe.startedAt <= Date.now() - maxAge || safe.startedAt > Date.now()) return false;
   return locked(async () => {
-    const local = chrome.storage.local;
-    if ((await local.get('profile')).profile?.saveHistory !== true) return false;
+    const { local, session } = chrome.storage;
+    const { historyBarrier } = await session.get('historyBarrier');
+    if (wasDeleted(safe, historyBarrier) || (await local.get('profile')).profile?.saveHistory !== true) return false;
     const key = prefix + safe.id;
     const payload = await seal(safe, key + ':' + safe.startedAt);
     await local.set({ [key]: { startedAt: safe.startedAt, payload } });
@@ -119,14 +129,21 @@ export async function saveMeeting(record) {
 
 export function deleteMeeting(id) {
   return locked(async () => {
-    if (validId(id)) await chrome.storage.local.remove(prefix + id);
+    if (!validId(id)) return;
+    const { local, session } = chrome.storage;
+    const { historyBarrier = {} } = await session.get('historyBarrier');
+    const deleted = new Set(historyBarrier.deleted);
+    deleted.add(id);
+    await session.set({ historyBarrier: { ...historyBarrier, deleted: [...deleted] } });
+    await local.remove(prefix + id);
     lastSavedId = undefined;
   });
 }
 
 export function clearMeetings() {
   return locked(async () => {
-    const local = chrome.storage.local;
+    const { local, session } = chrome.storage;
+    await session.set({ historyBarrier: { clearedAt: Date.now() } });
     const keys = Object.keys(await local.get(null)).filter(key => key.startsWith(prefix));
     if (keys.length) await local.remove(keys);
     lastSavedId = undefined;
