@@ -29,13 +29,13 @@ See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks an
 | Meeting translations and replies | Preview requests send the current Japanese speech and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
 | Video translations | Kiku sends the current transcript and up to two preceding segments from this video session for continuity. Video skips question detection, suggestions and saved meeting history. |
 | Optional meeting history | With explicit opt-in, Kiku saves completed Meet turns in the current profile for local review. Opening or searching History makes no OpenAI requests. |
-| Text you enter in **Translate** | Kiku sends the text you submit and your chosen translation direction to OpenAI. It excludes your aliases, notes and conversation history. Closing the dialog or pressing Escape clears its input and result. |
+| Text you enter in **Translate** | Kiku sends the text you submit and your chosen translation direction to OpenAI. It excludes your aliases, notes and conversation history. Closing the translator or pressing Escape clears its input and result. |
 
 Both modes send transcripts for translation even when Japanese text is hidden. Selecting **Back to setup** or closing the panel clears the live view.
 
 **Translate** works without a meeting and starts no audio capture. If you open it while listening, Kiku continues processing tab audio in the background. Stop listening first if you want to send only typed text.
 
-Kiku sets `store: false` on Responses API requests. OpenAI may retain data in abuse monitoring logs. Clearing a draft or closing the translation dialog does not erase data already sent to OpenAI. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
+Kiku sets `store: false` on Responses API requests. OpenAI may retain data in abuse monitoring logs. Clearing a draft or closing the translator does not erase data already sent to OpenAI. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
 
 ## Saved meetings and deletion
 

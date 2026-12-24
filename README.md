@@ -84,15 +84,15 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 
 ## Translate your own text
 
-Click **Translate** on the setup screen or beside the audio meter while listening. You can use it without joining a meeting. When you open it during a meeting or video, live translation continues.
+Click **Translate** at the bottom of the panel. You can type during setup or while listening in Meeting or Video. The conversation stays visible and scrollable. If you need a key, click **Add key** and save it in **Settings**.
 
-1. Choose **Japanese** under **Translate to** and type in Spanish or English. To translate Japanese in the other direction, choose **Spanish** or **English**.
-2. Enter up to 2,000 characters and click **Translate** or press **⌘+Enter** on Mac or **Ctrl+Enter** on Windows and Linux. If prompted, click **Add API key** and save your key first.
-3. Copy the result using the button beside each line. Japanese results always include both Japanese script and rōmaji. Press **Escape** or close the dialog to clear the input and result.
+1. Type a phrase in Spanish or English. **Rōmaji** is the default. Kiku translates the phrase into Japanese and shows only the pronunciation. To translate Japanese text, select **Spanish** or **English** instead.
+2. Press **Enter** or click the arrow to translate. Use **Shift+Enter** for a new line. You can enter up to 2,000 characters.
+3. Click the copy icon beside the result. Press **Escape** or click **×** to clear the text and close the input. It reopens in **Rōmaji**.
 
-Each request uses the paid OpenAI API and includes only the text you enter. Your meeting notes and conversation stay separate.
+Each submission sends only your typed text and translation direction to the paid OpenAI API. The result stays out of meeting history. Your caption and suggested reply preferences still apply to the live conversation.
 
-<img src="docs/translate.png" width="340" alt="Translate text into Japanese and rōmaji">
+<img src="docs/translate.png" width="340" alt="A Japanese pronunciation and a short input below live Spanish captions">
 
 ## Prepare your meeting notes
 

@@ -21,7 +21,9 @@ Live previews can increase API usage. Actual delay includes transcription, netwo
 
 ## Translating typed text
 
-The [Translate text dialog](../extension/lib/translator.js) is available from setup and during live listening. It starts no tab capture and leaves an active session running. The [text translator](../extension/lib/translate.js) accepts up to 2,000 characters. It translates Spanish or English to Japanese by default, always returning Japanese script and rōmaji. Users can also translate Japanese into Spanish or English. The request excludes meeting notes, aliases and conversation history. Closing the dialog clears the input and result.
+The [inline translator](../extension/lib/translator.js) shares one footer between setup, Meeting and Video. The panel reserves space below the conversation for the input and a scrollable result. It follows the latest caption through footer size changes while preserving the position of a reader who scrolled up.
+
+The [translation request](../extension/lib/translate.js) accepts up to 2,000 characters without starting capture. Its default direction takes Spanish or English input and requests a Japanese phrase and its Hepburn reading. Only the reading enters the panel and the copy button. Spanish and English targets return the translated text. Each request excludes meeting notes, aliases and conversation history. Editing the input or changing the target cancels the pending request. Closing the translator also clears the input and restores the default target.
 
 The interpreter and the text translator use the same [Responses API client](../extension/lib/responses.js) for authentication, a 20-second timeout and error handling. Both set `store: false`.
 

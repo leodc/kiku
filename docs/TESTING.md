@@ -41,10 +41,10 @@ To inspect test records manually in a profile that already has them, open **Hist
 
 This check uses the paid API. Use fictional text that you can share with OpenAI.
 
-1. Click **Translate** on the extension’s setup screen. If you need a key, click **Add API key** and save it in **Settings**. Open **Translate text** again if needed. No tab capture should start.
-2. Leave **Translate to** set to **Japanese**. Type a sentence in English or Spanish and click **Translate**. Check for both Japanese and rōmaji, regardless of the conversation and reply settings.
-3. Select **Spanish** or **English**. Enter a Japanese sentence and press Ctrl+Enter or Cmd+Enter. Check that the result is in your chosen language.
-4. Check that the input accepts up to 2,000 characters. Press Escape or close the dialog, then reopen it. Both the input and result should be empty.
+1. Click **Translate** at the bottom of setup. Check that the input appears below the setup form and you can still use the form. If needed, click **Add key** and save a key in **Settings**. Capture should stay off.
+2. Leave **Rōmaji** selected. Type a sentence in English or Spanish and press Enter. Check that one Japanese pronunciation appears and its copy button copies just that reading. Caption and reply preferences should have no effect here.
+3. Select **Spanish** or **English**. Type Japanese, use Shift+Enter to add a line and click the arrow. Check that the result is in your chosen language.
+4. Check the 2,000-character limit. Press Escape or click **×**, then reopen the input. Check for an empty input, an empty result and **Rōmaji** selected.
 
 ## Check video tab access without an API key
 
@@ -59,7 +59,7 @@ Follow the [Video guide](../README.md#watch-a-video) with a Japanese clip you ha
 1. Select **Video**, pick a translation language and click **Start translating**. Play the clip with sound. The meter should move and the translation should appear as the speaker talks.
 2. Listen through a question. Video should show a translation with no question badge, **Suggest** button or reply card.
 3. Enable **Japanese** and **Rōmaji** in **Settings → Conversation**. Original Japanese should appear for earlier turns. New translations should include readings. Kiku never requests missing readings for earlier turns.
-4. Click **Translate** while the video plays. Leave the dialog open for a sentence, then close it. Check that live translation continued.
+4. Click **Translate** while the video plays. Check that new captions remain visible above the input. Scroll up in the conversation and close the input. Check that Kiku keeps your place. Click **Jump to latest** to resume following new captions.
 5. Click **Stop** and **Back to setup**. Switch to **Meeting**. Check that your meeting draft is intact and that **History** contains no new record for the video.
 
 To compare translation delays, use the same clip, playback speed, target language and reading preferences. For several sentences, note the interval from the end of speech to the first visible translated words. Track the time to the complete translation separately. Network and provider response times can vary between runs.
