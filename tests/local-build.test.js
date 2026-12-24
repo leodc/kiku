@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { copyExtension, registerHost } from '../scripts/local-mac.mjs';
+import { copyExtension, registerHost, unpackedId } from '../scripts/local-mac.mjs';
 import { extensionFiles } from '../scripts/verify-release.mjs';
 
 function temporary(t) {
@@ -71,6 +71,63 @@ test('registers only this unpacked extension for the current Chrome user and rem
   assert.equal(readFileSync(unrelated, 'utf8'), 'keep');
 });
 
+test('derives the regular unpacked ID from the canonical extension folder', t => {
+  const alias = join(temporary(t), 'unpacked');
+  symlinkSync(fileURLToPath(new URL('../extension', import.meta.url)), alias);
+  assert.match(unpackedId(), /^[a-p]{32}$/);
+  assert.equal(unpackedId(alias), unpackedId());
+  assert.notEqual(unpackedId(temporary(t)), unpackedId());
+});
+
+test('upgrades the standalone host and preserves other authorized unpacked copies', t => {
+  const home = temporary(t);
+  const regular = unpackedId();
+  const other = 'abcdefghijklmnopabcdefghijklmnop';
+  const standalone = 'chrome-extension://nddkikgmddooiopnomfhodbojkfjjegh/';
+  const file = registerHost(home, 'install');
+  const origins = () => JSON.parse(readFileSync(file, 'utf8')).allowed_origins;
+  registerHost(home, 'install', regular);
+  assert.deepEqual(origins(), [standalone, 'chrome-extension://' + regular + '/']);
+  registerHost(home, 'install', other);
+  registerHost(home, 'install', regular);
+  registerHost(home, 'install');
+  assert.throws(() => registerHost(home, 'uninstall', 'b'.repeat(32)), /untouched/);
+  assert.throws(() => registerHost(home, 'uninstall'), /untouched/);
+  assert.deepEqual(origins(), [standalone, 'chrome-extension://' + regular + '/', 'chrome-extension://' + other + '/']);
+  assert.equal(lstatSync(file).mode & 0o077, 0);
+  registerHost(home, 'uninstall', regular);
+  assert.deepEqual(origins(), [standalone, 'chrome-extension://' + other + '/']);
+  registerHost(home, 'uninstall', other);
+  assert.ok(!existsSync(file));
+  registerHost(home, 'install', regular);
+  assert.deepEqual(origins(), [standalone, 'chrome-extension://' + regular + '/']);
+  registerHost(home, 'uninstall', regular);
+  assert.ok(!existsSync(file));
+});
+
+test('rejects malformed or standalone IDs before changing Chrome registration', t => {
+  const home = temporary(t);
+  for (const id of ['', '*', 'a'.repeat(31), 'b'.repeat(33), 'q'.repeat(32), 'A'.repeat(32),
+    'nddkikgmddooiopnomfhodbojkfjjegh', ['a'.repeat(32)], 'a'.repeat(32) + '/', null]) {
+    for (const action of ['install', 'uninstall']) {
+      assert.throws(() => registerHost(home, action, id), /regular Kiku extension ID/);
+    }
+  }
+  assert.ok(!existsSync(join(home, 'Library')));
+});
+
+test('does not overwrite an in-progress change to the allowed extension IDs', t => {
+  const home = temporary(t);
+  const file = registerHost(home, 'install', unpackedId());
+  const saved = readFileSync(file, 'utf8');
+  mkdirSync(file + '.lock');
+  for (const action of ['install', 'uninstall']) {
+    assert.throws(() => registerHost(home, action, 'a'.repeat(32)), { code: 'EEXIST' });
+    assert.equal(readFileSync(file, 'utf8'), saved);
+    assert.ok(existsSync(file + '.lock'));
+  }
+});
+
 test('preserves conflicting, malformed and redirected host registrations', t => {
   const home = temporary(t);
   const file = registerHost(home, 'install');
@@ -78,11 +135,16 @@ test('preserves conflicting, malformed and redirected host registrations', t => 
   for (const other of [
     JSON.stringify({ ...own, path: '/another/checkout/kiku-host' }),
     JSON.stringify({ ...own, allowed_origins: ['chrome-extension://other/'] }),
+    JSON.stringify({ ...own, allowed_origins: [...own.allowed_origins, 'chrome-extension://*/'] }),
+    JSON.stringify({ ...own, allowed_origins: [...own.allowed_origins, ...own.allowed_origins] }),
+    JSON.stringify({ ...own, allowed_origins: ['chrome-extension://' + unpackedId() + '/'] }),
+    JSON.stringify({ ...own, unknown: true }),
     'not JSON',
   ]) {
     writeFileSync(file, other);
     for (const action of ['install', 'uninstall']) {
       assert.throws(() => registerHost(home, action), /untouched/);
+      assert.throws(() => registerHost(home, action, unpackedId()), /untouched/);
       assert.equal(readFileSync(file, 'utf8'), other);
     }
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync,
   renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -14,7 +14,7 @@ import { extensionFiles } from './verify-release.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'artifacts/kiku-local');
 const host = 'com.kiku.local';
-const id = 'nddkikgmddooiopnomfhodbojkfjjegh';
+const standaloneId = 'nddkikgmddooiopnomfhodbojkfjjegh';
 const localFiles = [
   'background.js', 'local.css', 'manifest.json', 'panel.js', 'sidepanel.html',
 ];
@@ -30,14 +30,23 @@ function directory(path) {
   assert.ok(lstatSync(path).isDirectory(), 'Expected a directory, not a symbolic link: ' + path);
 }
 
+// Chrome hashes a manifest's public key or, for unkeyed unpacked extensions
+// on macOS, the absolute directory path. Keep existing Kiku profiles intact.
+function extensionId(input) {
+  const hash = createHash('sha256').update(input).digest('hex');
+  return hash.slice(0, 32).replace(/./g, digit => 'abcdefghijklmnop'[parseInt(digit, 16)]);
+}
+
+export function unpackedId(folder = join(root, 'extension')) {
+  return extensionId(realpathSync.native(folder));
+}
+
 // Use this exact assembly for browser tests and for the unpacked build.
 export function copyExtension(destination) {
   const source = join(root, 'local/extension');
   assert.deepEqual(extensionFiles(source), localFiles, 'Review changes to the Kiku Local file list');
   const manifest = JSON.parse(readFileSync(join(source, 'manifest.json'), 'utf8'));
-  const hash = createHash('sha256').update(manifest.key, 'base64').digest('hex');
-  const extensionId = hash.slice(0, 32).replace(/./g, digit => 'abcdefghijklmnop'[parseInt(digit, 16)]);
-  assert.equal(extensionId, id, 'Unexpected Kiku Local extension ID');
+  assert.equal(extensionId(Buffer.from(manifest.key, 'base64')), standaloneId, 'Unexpected Kiku Local extension ID');
 
   directory(destination);
   assert.equal(readdirSync(destination).length, 0, 'Expected an empty extension directory');
@@ -98,9 +107,17 @@ function build() {
   console.log('Load unpacked in Chrome from ' + extension);
 }
 
-// Only manage a registration for this checkout and this exact extension origin.
-export function registerHost(home, action) {
+function validateId(id) {
+  assert.ok(typeof id === 'string' && /^[a-p]{32}$/.test(id) && id !== standaloneId,
+    'Provide the regular Kiku extension ID shown in chrome://extensions (32 lowercase letters a–p).');
+  return id;
+}
+
+// The temporary standalone demo omits mainId. The installer grants access to
+// the regular Kiku extension too, without replacing IDs for other unpacked copies.
+export function registerHost(home, action, mainId) {
   assert.ok(action === 'install' || action === 'uninstall');
+  const origin = mainId === undefined ? undefined : 'chrome-extension://' + validateId(mainId) + '/';
   let folder = home;
   for (const name of ['Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts']) {
     folder = join(folder, name);
@@ -108,12 +125,26 @@ export function registerHost(home, action) {
     if (current && !current.isDirectory()) throw new Error('Unexpected Chrome directory: ' + folder);
   }
   const file = join(folder, host + '.json');
+  if (action === 'uninstall' && !lstatSync(file, { throwIfNoEntry: false })) return file;
+  directory(folder);
+  // Serialize changes so simultaneous installs cannot drop another allowed ID.
+  const stage = file + '.lock';
+  mkdirSync(stage, { mode: 0o700 });
+  try {
+    updateRegistration(file, stage, action, origin);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+  return file;
+}
+
+function updateRegistration(file, stage, action, origin) {
   const registration = {
     name: host,
     description: 'Kiku Local for macOS',
     path: join(output, 'kiku-host'),
     type: 'stdio',
-    allowed_origins: ['chrome-extension://' + id + '/'],
+    allowed_origins: ['chrome-extension://' + standaloneId + '/'],
   };
   const current = lstatSync(file, { throwIfNoEntry: false });
   if (current) {
@@ -122,26 +153,45 @@ export function registerHost(home, action) {
     let saved;
     try { saved = JSON.parse(readFileSync(file, 'utf8')); }
     catch { throw new Error(conflict); }
-    if (!isDeepStrictEqual(saved, registration)) throw new Error(conflict);
-    if (action === 'uninstall') unlinkSync(file);
+    const origins = saved?.allowed_origins;
+    if (!Array.isArray(origins) || origins[0] !== registration.allowed_origins[0] ||
+        new Set(origins).size !== origins.length ||
+        !origins.every(value => typeof value === 'string' && /^chrome-extension:\/\/[a-p]{32}\/$/.test(value)) ||
+        !isDeepStrictEqual(saved, { ...registration, allowed_origins: origins })) throw new Error(conflict);
+
+    if (action === 'install') {
+      if (!origin || origins.includes(origin)) return;
+      registration.allowed_origins = [...origins, origin];
+    } else {
+      if (origins.length > 1 && !origins.includes(origin)) throw new Error(conflict);
+      registration.allowed_origins = origins.filter(item => item !== origin);
+      if (registration.allowed_origins.length === 1) {
+        unlinkSync(file);
+        return;
+      }
+    }
+    // Publish a complete replacement only after validating the existing host.
+    const pending = join(stage, 'manifest');
+    writeFileSync(pending, JSON.stringify(registration, null, 2) + '\n', { mode: 0o600 });
+    renameSync(pending, file);
   } else if (action === 'install') {
-    directory(dirname(file));
+    if (origin) registration.allowed_origins.push(origin);
     writeFileSync(file, JSON.stringify(registration, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   }
-  return file;
 }
 
 // Older Node 22 releases predate import.meta.main.
 if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)) {
   try {
-    const [action, ...extra] = process.argv.slice(2);
-    assert.ok(!extra.length && ['build', 'install', 'uninstall'].includes(action),
-      'Usage: node scripts/local-mac.mjs build|install|uninstall');
+    const [action, id, ...extra] = process.argv.slice(2);
+    assert.ok(!extra.length && ['build', 'install', 'uninstall'].includes(action) &&
+      (action !== 'build' || id === undefined), 'Usage: node scripts/local-mac.mjs build | install [ID] | uninstall [ID]');
     assert.equal(process.platform, 'darwin', 'Kiku Local requires macOS.');
+    const mainId = action === 'build' ? undefined : validateId(id ?? unpackedId());
     if (action !== 'uninstall') build();
     if (action !== 'build') {
-      const file = registerHost(homedir(), action);
-      console.log((action === 'install' ? 'Registered ' : 'Unregistered ') + file);
+      const file = registerHost(homedir(), action, mainId);
+      console.log((action === 'install' ? 'Registered ' : 'Unregistered ') + mainId + ' in ' + file);
     }
   } catch (error) {
     console.error(error.message);
