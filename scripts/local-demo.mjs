@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { registerHost } from './local-mac.mjs';
+import { registerHost, unpackedId } from './local-mac.mjs';
 import { clickToolbar } from '../tests/browser/helper.js';
 
 const build = fileURLToPath(new URL('../artifacts/kiku-local/', import.meta.url));
-const extension = join(build, 'extension');
+const combined = process.argv.includes('--combined');
+const extension = combined ? fileURLToPath(new URL('../extension', import.meta.url)) : join(build, 'extension');
 if (!existsSync(join(build, 'kiku-host')) || !existsSync(join(extension, 'manifest.json'))) {
   throw new Error('Run npm run local:build first.');
 }
@@ -27,9 +28,10 @@ const examples = clips.map(([id, transcript], index) => {
     <audio controls preload="auto" src="data:audio/mpeg;base64,${readFileSync(file, 'base64')}"></audio>
   </article>`;
 }).join('');
+const name = combined ? 'Kiku' : 'Kiku Local';
 const html = `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; media-src data: blob:">
-<title>Kiku Local · Japanese audio test</title>
+<title>${name} · Japanese audio test</title>
 <style>
   body { margin: 0; font: 16px/1.55 system-ui; background: #fbf8f3; color: #16253a }
   main { max-width: 560px; padding: 6vh 6vw; margin: auto }
@@ -42,9 +44,12 @@ const html = `<!doctype html><html lang="en"><meta charset="utf-8">
   small { display: block; font-size: 13px; color: #546072; margin: 14px 0 }
 </style>
 <main>
-<header>Kiku Local &nbsp; / &nbsp; Offline demo</header>
+<header>${name} &nbsp; / &nbsp; Offline demo</header>
 <h1>Try Japanese captions</h1>
-<p>In the side panel, choose <b>Video</b> and click <b>Start listening</b>. When you see <b>Listening</b>, play a sample below. Use <b>Stop &amp; clear</b> to finish.</p>
+${combined ?
+  '<p>Choose <b>Video</b> and <b>Processing → Local · Mac</b>. Click <b>Start translating</b> and allow the Mac helper when Chrome asks. OpenAI is unavailable in this offline test.</p>' :
+  '<p>Choose <b>Video</b> and click <b>Start listening</b>.</p>'}
+<p>When the timer starts or you see <b>Listening</b>, play a sample below. Click <b>Stop &amp; clear</b> to finish.</p>
 ${examples || '<p>Choose a non-confidential Japanese audio sample on this Mac.</p><input type="file" accept="audio/*"><audio controls></audio>'}
 <small>${examples ? 'Audio from Mozilla Common Voice 25.0 Japanese (CC0). ' : ''}This test tab is served from memory. Close the window to end the demo.</small>
 </main></html>`;
@@ -52,7 +57,7 @@ ${examples || '<p>Choose a non-confidential Japanese audio sample on this Mac.</
 const temp = mkdtempSync(join(tmpdir(), 'kiku-demo-'));
 let context;
 try {
-  const profile = dirname(dirname(registerHost(temp, 'install')));
+  const profile = dirname(dirname(registerHost(temp, 'install', combined ? unpackedId(extension) : undefined)));
   const url = 'https://kiku.test/';
   context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium', headless: false, chromiumSandbox: true, viewport: null,
