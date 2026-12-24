@@ -172,6 +172,130 @@ const delta = 'conversation.item.input_audio_transcription.delta';
 const segment = 'conversation.item.input_audio_transcription.segment';
 const completed = 'conversation.item.input_audio_transcription.completed';
 
+test('speaker numbers follow the audio through delayed acknowledgements, replay and reordered finals', async t => {
+  const f = setup(t);
+  const items = [];
+  let speaker = 1;
+  await f.start({ getSpeaker: () => speaker, onItem: item => items.push(item) });
+  f.tick(0, 0.1);
+  speaker = 2;
+  f.tick(0.4);
+  f.tick(0.5, 0.1);
+  f.tick(0.9);
+  speaker = 3;
+  f.emit(delta, 'a', { delta: '昨日' });
+  f.emit(committed, 'a');
+  f.emit(committed, 'a');
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: 'Got it.' });
+  f.emit(completed, 'a', { transcript: '昨日です。' });
+  f.emit(completed, 'a', { transcript: '昨日です。' });
+  assert.deepEqual(items.map(({ text, speaker }) => [text, speaker]), [
+    ['昨日', 1], ['昨日です。', 1], ['Got it.', 2],
+  ]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a sustained switch cuts continuous audio but a brief flicker does not', async t => {
+  const f = setup(t);
+  const items = [];
+  let speaker = 4;
+  await f.start({ getSpeaker: () => speaker, onItem: item => items.push(item) });
+  for (const time of [0, 0.05, 0.1, 0.15, 0.2]) f.tick(time, 0.1);
+  speaker = 2;
+  f.tick(0.25, 0.1);
+  speaker = 4;
+  f.tick(0.3, 0.1);
+  speaker = 2;
+  f.tick(0.35, 0.1);
+  assert.deepEqual(f.sent, []);
+  f.tick(0.4, 0.1);
+  assert.deepEqual(f.sent, ['input_audio_buffer.commit']);
+  f.tick(0.45, 0.1);
+  f.tick(0.5, 0.1);
+  f.tick(0.9);
+  assert.equal(f.sent.length, 2);
+  f.emit(committed, 'a');
+  f.emit(committed, 'b');
+  f.emit(completed, 'a', { transcript: 'それで' });
+  f.emit(completed, 'b', { transcript: 'すみません' });
+  assert.deepEqual(items.map(item => item.speaker), [4, 2]);
+});
+
+test('late evidence updates a partial, and ambiguous audio never borrows a later speaker', async t => {
+  const f = setup(t);
+  const items = [];
+  let speaker = null;
+  await f.start({ getSpeaker: () => speaker, onItem: item => items.push(item) });
+  f.tick(0, 0.1);
+  f.emit(delta, 'a', { delta: 'Yes' });
+  speaker = 7;
+  f.tick(0.05, 0.1);
+  f.tick(0.1, 0.1);
+  f.tick(0.5);
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: 'Yes.' });
+  assert.deepEqual(items.map(({ text, speaker }) => [text, speaker]), [
+    ['Yes', undefined], ['Yes', 7], ['Yes.', 7],
+  ]);
+  for (const [index, value] of [7, null, 'raw-name', 0, 10001, 1.5].entries()) {
+    speaker = value;
+    f.tick(1 + index * 0.05, 0.1);
+  }
+  speaker = 8;
+  f.tick(1.7);
+  f.emit(committed, 'b');
+  f.emit(delta, 'b', { delta: 'OK' });
+  f.emit(completed, 'b', { transcript: 'OK.' });
+  assert.deepEqual(items.slice(3).map(item => item.speaker), [undefined, undefined]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('quiet speech and unsolicited commits each freeze a single speaker snapshot', async t => {
+  const f = setup(t);
+  const items = [];
+  let speaker = 1;
+  await f.start({ getSpeaker: () => speaker, onItem: item => items.push(item) });
+  f.emit(delta, 'a', { delta: 'お' });
+  speaker = 2;
+  f.emit(delta, 'a', { delta: 'はよう' });
+  f.emit(committed, 'a');
+  f.emit(committed, 'b');
+  speaker = 3;
+  f.emit(completed, 'a', { transcript: 'おはよう。' });
+  f.emit(completed, 'b', { transcript: 'Hello!' });
+  assert.deepEqual(items.map(item => item.speaker), [1, 1, 1, 2]);
+});
+
+test('an unavailable Meet indicator preserves provider boundaries without inventing a local number', async t => {
+  const f = setup(t);
+  const items = [];
+  await f.start({
+    getSpeaker() { throw new Error('Meet unavailable'); },
+    onItem: item => items.push(item),
+  });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.emit(committed, 'a');
+  f.emit(segment, 'a', { text: 'Hey', speaker: 15, start: 0 });
+  f.emit(segment, 'a', { text: 'Hi', speaker: 16, start: 0.4 });
+  f.emit(completed, 'a', { transcript: 'Hey. Hi!' });
+  assert.deepEqual(items.map(({ text, speaker }) => [text, speaker]), [['Hey.', '15'], ['Hi!', '16']]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('video never reads the meeting speaker', async t => {
+  const f = setup(t);
+  const getSpeaker = t.mock.fn(() => 42);
+  await f.start({ source: 'video', getSpeaker });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: 'Hello!' });
+  assert.equal(getSpeaker.mock.callCount(), 0);
+  assert.deepEqual(f.final, ['Hello!']);
+});
+
 test('meeting snapshots start before commit and a corrected final replaces all deltas once', async t => {
   const f = setup(t);
   const items = [];

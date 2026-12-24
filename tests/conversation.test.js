@@ -211,6 +211,44 @@ test('a title, accented words and clause punctuation survive short audio cuts', 
   assert.equal(calls[0].input.text, 'Dr. García, ¿terminó el último reporte?');
 });
 
+test('anonymous speakers stay on the right cards across corrections and never enter translation requests', async () => {
+  const { chat, calls, previews } = setup();
+  const first = chat.update({ text: '昨日', speaker: 1, final: false });
+  assert.equal(first.speaker, 1);
+  assert.equal(chat.update({ text: '昨日は', speaker: 1, final: true }), first);
+  assert.equal(chat.update({ text: '午後に', speaker: 1, final: true }), first);
+  chat.update({ text: 'はい', final: false });
+  const second = chat.update({ text: 'はい、', speaker: 2, final: true });
+  const third = chat.update({ text: '続けます。', speaker: 1, final: true });
+  assert.deepEqual([first, second, third].map(({ text, speaker }) => [text, speaker]), [
+    ['昨日は午後に', 1], ['はい、', 2], ['続けます。', 1],
+  ]);
+  assert.deepEqual(calls[2].input.history, ['昨日は午後に', 'はい、']);
+  for (const { input } of [...calls, ...previews]) assert.ok(!('speaker' in input));
+  calls[1].resolve(other);
+  calls[0].resolve(addressed);
+  await Promise.resolve();
+  assert.equal(first.speaker, 1);
+  assert.equal(second.speaker, 2);
+});
+
+test('corrected and discarded partials only label the speech that survives', () => {
+  const { chat } = setup();
+  const first = chat.update({ text: 'はい', speaker: 8, final: false });
+  assert.equal(chat.update({ text: 'はい、', speaker: 7, final: true }), first);
+  assert.equal(first.speaker, 7);
+  chat.update({ text: 'ええ', final: false });
+  chat.update({ text: '', speaker: 9, final: true });
+  assert.equal(chat.closeTurn(), first);
+  assert.equal(first.speaker, 7);
+  const mixed = chat.update({ text: 'A', speaker: 2, final: true });
+  assert.equal(chat.update({ text: 'and B.', final: true }), mixed);
+  assert.equal(mixed.speaker, undefined);
+  for (const speaker of [null, 'private label', '1', 0, -1, 1.5, 10001]) {
+    assert.equal(chat.update({ text: 'Yes.', speaker, final: true }).speaker, undefined);
+  }
+});
+
 test('late speaker labels move only the new speech to a separate card, and pauses close unfinished phrases', async () => {
   const { chat, calls, previews } = setup();
   const first = chat.update({ id: 'a', text: 'ミナさん、', speaker: 'a', final: true });
@@ -218,6 +256,8 @@ test('late speaker labels move only the new speech to a separate card, and pause
   const next = chat.update({ id: 'b', text: 'はい、何でしょう', speaker: 'b', final: true });
   assert.notEqual(first, next);
   assert.equal(first.text, 'ミナさん、');
+  assert.equal(first.speaker, undefined);
+  assert.equal(next.speaker, undefined);
   assert.equal(calls[0].input.text, first.text);
   assert.equal(previews[1].input.text, 'はい、何でしょう');
   assert.deepEqual(previews[1].input.history, [first.text]);

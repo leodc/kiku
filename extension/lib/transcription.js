@@ -1,3 +1,4 @@
+import { speakerNumber } from './meet-speakers.js';
 import { containsSecret, redactPartial, redactSecrets } from './secrets.js';
 
 const model = 'gpt-live-transcribe';
@@ -81,7 +82,7 @@ function finalItems({ id, final, speaker, segments }) {
 
 // The ordered channel acknowledges commits in speaking order. Transcripts
 // may arrive before their acknowledgement or finish in a different order.
-function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteSpeech) {
+function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detector) {
   const unacknowledged = [];
   const commits = [];
   const items = new Map();
@@ -89,8 +90,8 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
   const finished = new Set();
   let latest;
 
-  function commit() {
-    latest = {};
+  function commit(speaker) {
+    latest = { speaker };
     unacknowledged.push(latest);
   }
 
@@ -103,21 +104,23 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
 
   function receive(event) {
     const id = event.item_id;
-    const speaker = redactSecrets(event.speaker, apiKey);
+    // Keep provider identities in a separate namespace from local Meet numbers.
+    const speaker = Number.isInteger(event.speaker) ? String(event.speaker) :
+      typeof event.speaker === 'string' ? redactSecrets(event.speaker, apiKey) : undefined;
     if (!id || finished.has(id)) return;
     const item = items.get(id) ?? { id, text: '', segments: [], events: new Set() };
     if (event.event_id && item.events.has(event.event_id)) return;
     switch (event.type) {
       case 'input_audio_buffer.committed':
         if (item.commit) return;
-        if (!unacknowledged.length) commit();
+        if (!unacknowledged.length) commit(detector()?.snapshot());
         item.commit = unacknowledged.shift();
         commits.push(item);
         break;
       case 'conversation.item.input_audio_transcription.delta':
         if (item.final !== undefined || !event.delta) return;
         item.text += event.delta;
-        if (!item.commit && !unacknowledged.length) noteSpeech();
+        if (!item.commit && !unacknowledged.length) detector()?.noteSpeech();
         break;
       case 'conversation.item.input_audio_transcription.segment':
         if (!speaker || !event.text?.trim()) return;
@@ -140,7 +143,10 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
       items.delete(next.id);
       finished.add(next.id);
       if (onItem) {
-        for (const part of finalItems(next)) onItem(part);
+        const parts = finalItems(next);
+        // A single Meet indicator cannot label two distinct provider segments.
+        if (parts.length === 1 && next.commit.speaker) parts[0].speaker = next.commit.speaker;
+        for (const part of parts) onItem(part);
       }
       if (next.final) onFinal?.(next.final);
       next.commit.done = true;
@@ -151,9 +157,14 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
     const head = commits[0] ?? items.values().next().value;
     if (onItem && head?.text && head.final === undefined) {
       const text = redactPartial(head.text, apiKey);
-      if (text && text !== head.preview) {
+      const audio = head.commit ?? unacknowledged[0];
+      // An unknown speaker on a sealed buffer stays unknown, even when the
+      // active tile changes before the transcript arrives.
+      const speaker = (audio ? audio.speaker : detector()?.speaker()) ?? head.speaker;
+      if (text && (text !== head.preview || speaker !== head.previewSpeaker)) {
         head.preview = text;
-        onItem({ id: head.id, text, final: false, speaker: head.speaker });
+        head.previewSpeaker = speaker;
+        onItem({ id: head.id, text, final: false, speaker });
       }
     }
     if (onPartial) {
@@ -170,7 +181,7 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, noteS
 
 // gpt-live-transcribe does not support server VAD. Commit short buffers
 // for fast transcription, but report sustained silence separately.
-function detectTurns(stream, context, channel, fail, video, events) {
+function detectTurns(stream, context, channel, fail, video, events, getSpeaker) {
   const pause = video ? 0.3 : 0.35;
   const limit = video ? 3 : 4;
   const analyser = context.createAnalyser();
@@ -181,6 +192,51 @@ function detectTurns(stream, context, channel, fail, video, events) {
   let opened = context.currentTime;
   let firstVoice, lastVoice;
 
+  // Vote only while the tab is audible. Count ambiguous frames in the
+  // denominator so overlap or a stale indicator can't win by default.
+  const votes = new Map();
+  let voiced = 0;
+  let leader, challenger;
+
+  function readSpeaker() {
+    if (video || !getSpeaker) return;
+    try {
+      return speakerNumber(getSpeaker());
+    } catch {
+      // Losing access to Meet metadata must not interrupt transcription.
+      return undefined;
+    }
+  }
+
+  function speaker() {
+    if (!voiced) return leader;
+    return (votes.get(leader) ?? 0) * 3 >= voiced * 2 ? leader : undefined;
+  }
+
+  function sampleSpeaker() {
+    const current = readSpeaker();
+    if (!voiced) leader = undefined;
+    voiced++;
+    // Require two consecutive voiced samples of the new speaker and
+    // enough audio to commit. A flickering tile shouldn't fragment a turn.
+    const changed = current && leader && current !== leader;
+    const cut = changed && current === challenger && context.currentTime - firstVoice >= 0.15;
+    challenger = changed ? current : undefined;
+    if (current) {
+      votes.set(current, (votes.get(current) ?? 0) + 1);
+      if (!leader || votes.get(current) > votes.get(leader)) leader = current;
+    }
+    return cut;
+  }
+
+  function snapshot() {
+    const number = firstVoice === undefined ? readSpeaker() : speaker();
+    firstVoice = leader = challenger = undefined;
+    voiced = 0;
+    votes.clear();
+    return number;
+  }
+
   function noteSpeech() {
     firstVoice ??= context.currentTime;
     lastVoice = context.currentTime;
@@ -190,7 +246,13 @@ function detectTurns(stream, context, channel, fail, video, events) {
     analyser.getFloatTimeDomainData(samples);
     let power = 0;
     for (const sample of samples) power += sample * sample;
-    if (Math.sqrt(power / samples.length) >= 0.005) noteSpeech();
+    let changed = false;
+    if (Math.sqrt(power / samples.length) >= 0.005) {
+      noteSpeech();
+      if (!video && getSpeaker) changed = sampleSpeaker();
+    } else {
+      challenger = undefined;
+    }
 
     const now = context.currentTime;
     const silent = firstVoice === undefined;
@@ -199,23 +261,26 @@ function detectTurns(stream, context, channel, fail, video, events) {
       lastVoice = undefined;
     }
     if (silent && now - opened < 15) return;
-    if (!silent && now - lastVoice < pause && now - firstVoice < limit) return;
+    if (!silent && !changed && now - lastVoice < pause && now - firstVoice < limit) return;
     try {
       const type = silent ? 'input_audio_buffer.clear' : 'input_audio_buffer.commit';
-      if (!silent) events.commit();
+      if (!silent) events.commit(snapshot());
       channel.send(JSON.stringify({ type }));
       opened = now;
-      firstVoice = undefined;
     } catch {
       fail();
     }
   }, 50);
 
   return {
+    speaker, snapshot,
     // Transcription deltas lag behind the audio. A late word must not
     // restart the pause timer when the analyser already detected speech.
     noteSpeech() {
-      if (firstVoice === undefined) noteSpeech();
+      if (firstVoice === undefined) {
+        leader = readSpeaker();
+        noteSpeech();
+      }
     },
     stop() {
       clearInterval(timer);
@@ -228,7 +293,7 @@ function detectTurns(stream, context, channel, fail, video, events) {
 // WebRTC session and our analysis branch, never the shared playback graph.
 export async function startTranscription({
   stream, audioContext, apiKey, keywords = [], source = 'meet',
-  onPartial, onFinal, onItem, onPause, onError, signal,
+  onPartial, onFinal, onItem, onPause, onError, signal, getSpeaker,
 }) {
   signal?.throwIfAborted();
   const [track] = stream.getAudioTracks();
@@ -274,12 +339,12 @@ export async function startTranscription({
         if (['failed', 'closed'].includes(peer.connectionState)) fail();
       };
       channel.onclose = channel.onerror = () => fail();
-      const events = transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, () => detector?.noteSpeech());
+      const events = transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, () => detector);
       channel.onopen = () => {
         if (controller.signal.aborted) return;
         clearTimeout(timeout);
         try {
-          detector = detectTurns(stream, audioContext, channel, fail, source === 'video', events);
+          detector = detectTurns(stream, audioContext, channel, fail, source === 'video', events, getSpeaker);
           resolve(stop);
         } catch {
           fail(new Error('Kiku couldn’t analyze the audio from this tab.'));

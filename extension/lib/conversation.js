@@ -1,5 +1,6 @@
 import { interpret, interpretPreview } from './interpret.js';
 import { joinSpeech } from './transcription.js';
+import { speakerNumber } from './meet-speakers.js';
 
 const endsSentence = /(?:[。！？!?]|(?<!\.)\.)[」』）”"')’»]*$/u;
 const abbreviation = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|Dra|e\.g|i\.e)\.$/iu;
@@ -118,6 +119,7 @@ export function conversation({
   function closeTurn() {
     if (!draft || !draft.prefix || signal.aborted) return;
     const { turn, prefix } = draft;
+    turn.speaker = draft.confirmedSpeaker;
     cancelDraft();
     if (turn.text !== prefix) turn.preview = '';
     turn.text = prefix;
@@ -130,14 +132,18 @@ export function conversation({
   function update({ text, final, speaker }, time) {
     if (video || signal.aborted) return;
     if (!text && !final) return;
-    if (draft?.prefix && speaker && draft.speaker && speaker !== draft.speaker) closeTurn();
+    if (text && draft?.prefix && speaker && draft.speaker && speaker !== draft.speaker) closeTurn();
     if (!draft) {
       if (!text) return;
       const turn = { time, history: history.slice(), provisional: true, pending: true };
       draft = { turn, prefix: '', nextAt: 0 };
     }
     const { turn, prefix } = draft;
-    if (speaker) draft.speaker = speaker;
+    // Raw provider labels can delimit turns but never reach the panel or
+    // history. Don't assign a whole card to a speaker on mixed evidence.
+    const number = speakerNumber(speaker);
+    turn.speaker = prefix ? draft.confirmedSpeaker : number;
+    if (prefix && text && number !== draft.confirmedSpeaker) turn.speaker = undefined;
     turn.text = joinSpeech(prefix, text);
     if (!turn.text) {
       cancelDraft();
@@ -145,6 +151,8 @@ export function conversation({
       return;
     }
     if (final) {
+      if (text && speaker) draft.speaker = speaker;
+      draft.confirmedSpeaker = turn.speaker;
       draft.prefix = turn.text;
       // Short pauses and continuous-audio commits are transport boundaries.
       // Close on a sentence, sustained silence, a new speaker, or a long run-on.
