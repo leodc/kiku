@@ -73,7 +73,12 @@ test('missing tab access asks for the toolbar action without guessing the site',
 
 test('only captures active, accessible HTTPS Meet tabs after loading', async (t) => {
   const { tab, start, getMediaStreamId } = setup(t);
-  for (const url of ['https://meet.google.com.example.org', 'http://meet.google.com', 'blob:https://meet.google.com/id']) {
+  for (const url of [
+    'https://meet.google.com.example.org/abc-defg-hij', 'http://meet.google.com/abc-defg-hij',
+    'blob:https://meet.google.com/id', 'https://meet.google.com/', 'https://meet.google.com/landing',
+    'https://meet.google.com/lookup/abc-defg-hij', 'https://meet.google.com/abc-defg-hij/details',
+    'https://meet.google.com/a-b-' + 'c'.repeat(125),
+  ]) {
     tab.url = url;
     await assert.rejects(start(), /click the Kiku icon/);
   }
@@ -81,6 +86,51 @@ test('only captures active, accessible HTTPS Meet tabs after loading', async (t)
   tab.status = 'loading';
   await assert.rejects(start(), /finish loading/);
   assert.equal(getMediaStreamId.mock.callCount(), 0);
+});
+
+test('accepts Meet room codes with account parameters and stops when the room changes', async t => {
+  const f = setup(t);
+  f.tab.url = 'https://meet.google.com/abc-mnop-xyz/?authuser=1';
+  await f.start();
+  f.tabs.onUpdated.emit(42, { url: 'https://meet.google.com/abc-mnop-xyz#chat' });
+  assert.equal(f.track.stop.mock.callCount(), 0);
+  f.tabs.onUpdated.emit(42, { url: 'https://meet.google.com/def-qrst-uvw' });
+  assert.equal(f.onEnd.mock.callCount(), 1);
+  assert.equal(f.track.stop.mock.callCount(), 1);
+});
+
+for (const [reason, change] of [
+  ['selected tab changed', { id: 43 }],
+  ['different room', { url: 'https://meet.google.com/def-qrst-uvw' }],
+  ['access lost', { url: undefined }],
+  ['pending navigation', { pendingUrl: 'https://example.org' }],
+  ['page loading', { status: 'loading' }],
+]) {
+  test('rejects capture before WebRTC when ' + reason + ' during setup', async t => {
+    const f = setup(t);
+    f.context.resume = async () => {
+      f.context.state = 'running';
+      f.tabs.query.mock.mockImplementationOnce(async () => [{ ...f.tab, ...change }]);
+    };
+    await assert.rejects(f.start(), /tab changed or is unavailable/);
+    assert.equal(f.track.stop.mock.callCount(), 1);
+    assert.equal(f.context.close.mock.callCount(), 1);
+    assert.equal(f.source.disconnect.mock.callCount(), 1);
+    assert.equal(f.onEnd.mock.callCount(), 0);
+    for (const e of [f.tabs.onUpdated, f.tabs.onRemoved, f.tabs.onReplaced]) assert.equal(e.count(), 0);
+  });
+}
+
+test('rejects a changed video during setup even if no navigation event arrived', async t => {
+  const f = setup(t);
+  f.tab.url = 'https://www.youtube.com/watch?v=first';
+  f.getUserMedia.mock.mockImplementationOnce(async () => {
+    f.tab.url = 'https://www.youtube.com/watch?v=second';
+    return f.stream;
+  });
+  await assert.rejects(f.start({ source: 'video' }), /video tab changed/);
+  assert.equal(f.track.stop.mock.callCount(), 1);
+  assert.equal(f.onEnd.mock.callCount(), 0);
 });
 
 test('requests tab audio alone, monitors levels, restores playback and cleans up once', async (t) => {
@@ -114,6 +164,7 @@ test('requests tab audio alone, monitors levels, restores playback and cleans up
 for (const [kind, interrupt] of Object.entries({
   ended: (f) => f.track.dispatchEvent(new Event('ended')),
   reload: (f) => f.tabs.onUpdated.emit(42, { status: 'loading' }),
+  lostAccess: (f) => f.tabs.onUpdated.emit(42, { audible: false }, { id: 42 }),
   navigation: (f) => f.tabs.onUpdated.emit(42, { url: 'https://meet.google.com/different' }),
   close: (f) => f.tabs.onRemoved.emit(42),
   replace: (f) => f.tabs.onReplaced.emit(99, 42),
@@ -167,7 +218,7 @@ test('Video needs an accessible HTTPS tab outside Meet and the Chrome Web Store'
   f.tab.url = 'https://meet.google.com/abc-defg-hij';
   await assert.rejects(f.start({ source: 'video' }), /Select Meeting/);
   for (const url of [
-    'invalid', 'https://meet.google.com./',
+    'invalid', 'https://meet.google.com./', 'https://meet.google.com/', 'https://meet.google.com/landing',
     'https://chromewebstore.google.com/detail/kiku', 'https://chrome.google.com/webstore',
     'chrome://extensions', 'file:///movie.mp4', 'blob:https://media.test/watch', 'data:text/html,video',
     'http://media.test/watch', 'https://media.test:8443/watch', 'https://user:pass@media.test/watch',

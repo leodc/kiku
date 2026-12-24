@@ -2,7 +2,13 @@ const sources = {
   meet: {
     name: 'Google Meet',
     invite: 'Open your Google Meet call and click the Kiku icon in the Chrome toolbar.',
-    matches: url => url.hostname === 'meet.google.com' && url.pathname,
+    matches(url) {
+      if (url.hostname !== 'meet.google.com') return;
+      // Meet room codes have three lowercase groups, up to 128 characters.
+      // Require redirects from nicknames or lookup links to finish first.
+      const code = /^\/([a-z]+-[a-z]+-[a-z]+)\/?$/.exec(url.pathname)?.[1];
+      if (code && code.length <= 128) return code;
+    },
   },
   video: {
     name: 'video',
@@ -80,6 +86,7 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
   const { tabs, tabCapture } = chrome;
   const site = sources[mode];
   const { name } = site;
+  const tabId = tab.id;
 
   let lastUrl = tab.url;
   let stream, audioContext, source, timer;
@@ -115,16 +122,21 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
   }
 
   function removed(id) {
-    if (id === tab.id) finish(`The ${name} tab was closed.`);
+    if (id === tabId) finish(`The ${name} tab was closed.`);
   }
 
   function replaced(_addedId, removedId) {
     removed(removedId);
   }
 
-  function updated(id, change) {
+  function updated(id, change, current) {
     // Chrome keeps tab capture alive across navigation, even to another site.
-    if (id !== tab.id) return;
+    if (id !== tabId) return;
+    // Chrome can withhold the URL if this extension loses activeTab access.
+    if (current && mediaId(site, current.url) !== selectedId) {
+      finish(`The ${name} page changed or Kiku lost access to it.`);
+      return;
+    }
     // YouTube reports "loading" both for replaceState and for a reload.
     // Allow only a changed URL that still points to the selected video.
     const sameItem = change.url === undefined || mediaId(site, change.url) === selectedId;
@@ -141,7 +153,7 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
   signal?.addEventListener('abort', stop, { once: true });
 
   try {
-    const id = await tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    const id = await tabCapture.getMediaStreamId({ targetTabId: tabId });
     if (stopped || !id) throw new Error(message);
     const media = await navigator.mediaDevices.getUserMedia({
       audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: id } },
@@ -164,6 +176,15 @@ export async function captureTab({ source: mode = 'meet', signal, onEnd, onLevel
     source.connect(audioContext.destination);
     if (audioContext.state === 'suspended') await audioContext.resume();
     if (stopped || audioContext.state !== 'running') throw new Error(message);
+    // The initial tab snapshot may have gone stale before the listeners
+    // were attached or while Chrome was granting audio. Keep WebRTC offline
+    // until the active tab, page and access have all been checked again.
+    const current = await inspectCaptureTab(mode);
+    if (stopped) throw new Error(message);
+    if (current.tab?.id !== tabId || current.selectedId !== selectedId) {
+      message = `The selected ${name} tab changed or is unavailable. Start listening again.`;
+      throw new Error(message);
+    }
     timer = monitorLevel(source, onLevel);
     ready = true;
     return { stream, audioContext, stop };
