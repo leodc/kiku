@@ -233,6 +233,13 @@ for (const [source, url] of [
   test(`${source} streams captions over WebRTC and enforces mode-specific privacy`, { timeout: 35000 }, async t => {
     const { page, panel } = await openAudioTab(t, url);
     const meeting = source === 'meet';
+    await panel(() => {
+      window.scriptCalls = 0;
+      chrome.scripting.executeScript = async () => {
+        window.scriptCalls++;
+        throw new Error('Page access denied');
+      };
+    });
     const start = await panel(startMeeting, {
       notes, answer, source, previews: { 'ミナさん、': 'Mina,' }, streamPrefix: 'Mina, how',
     });
@@ -241,6 +248,7 @@ for (const [source, url] of [
       delay: 'low', languageHint: false, context: meeting, keywords: meeting ? ['Mina', 'ミナ', 'ABC-123'] : [],
     });
 
+    assert.equal(await panel(() => window.scriptCalls), meeting ? 1 : 0);
     if (meeting) {
       const details = await panel(() => {
         document.getElementById('context').click();
@@ -262,6 +270,7 @@ for (const [source, url] of [
 
     await playTone(page, 0.05);
     const turn = await panel(transcribe, question);
+    assert.equal(await panel(() => document.querySelectorAll('.speaker-badge').length), 0);
     assert.equal(turn.pendingMeetings, 0);
     assert.equal(turn.pendingReply, false);
     assert.equal(turn.schema, meeting ? 'meeting_turn' : 'video_caption');
@@ -462,6 +471,90 @@ test('Meet revises one Spanish caption and copies only the recovered Japanese re
     reading: 'Reading unavailable', canCopy: false, saved: [prefix + correction, followUp],
   });
   await panel(stopMeeting);
+});
+
+test('Meet keeps one anonymous color per participant across tile moves, delayed captions and history', { timeout: 35000 }, async t => {
+  const { page, panel } = await openAudioTab(t, 'https://meet.google.com/abc-defg-hij');
+  await page.evaluate(() => {
+    document.title = 'Meet - Sprint review';
+    document.body.innerHTML = `
+      <div data-participant-id="device-alpha" data-is-speaking="true">Private name A</div>
+      <div data-participant-id="device-beta"><span data-speaking="false">Private name B</span></div>
+      <div data-participant-id="device-alpha" data-speaking="true" id="duplicate">Duplicate</div>
+      <div data-participant-id="device-me" data-is-self="true" data-speaking="true">Self</div>
+      <div data-participant-id="device-hidden" hidden data-speaking="true">Hidden</div>
+      <div data-participant-id="device-muted" data-muted="true" data-speaking="true">Muted</div>
+      <div data-participant-id="device-share" data-is-presentation="true" data-speaking="true">Screen</div>`;
+  });
+  const captions = [
+    ['こんにちは。', 'Hello.'], ['先週はどうでしたか？', 'How was last week?'],
+    ['順調でした。', 'It went well.'], ['はい。', 'Yes.'],
+  ];
+  await panel(startMeeting, { source: 'meet', notes, previews: { 'こんにちは': 'Hello' } });
+  const waitFor = number => panel(async (until, number) => {
+    const label = number ? 'Speaker ' + number : 'Google Meet audio';
+    await until(() => document.querySelector('#origin').textContent === label, label);
+  }, number);
+  const finish = i => panel(async (until, [i, transcript, translation]) => {
+    const { send } = window.liveProbe;
+    window.liveProbe.answer = { sourceLanguage: 'ja', reading: '', addressed: false, reason: '', reply: null, translation };
+    if (i) send('item' + i, 'input_audio_buffer.committed');
+    send('item' + i, 'conversation.item.input_audio_transcription.completed', { transcript });
+    await until(() => document.querySelector('#turns article:last-child .translation')?.innerText === translation,
+      'the completed caption');
+  }, [i, ...captions[i]]);
+  await waitFor(1);
+  await panel(async until => {
+    const { send } = window.liveProbe;
+    send('item0', 'input_audio_buffer.committed');
+    send('item0', 'conversation.item.input_audio_transcription.delta', { delta: 'こんにちは' });
+    await until(() => document.querySelector('#turns .speaker-badge')?.innerText === 'Speaker 1', 'preview speaker');
+  });
+  await page.evaluate(() => {
+    document.querySelector('#duplicate').remove();
+    document.querySelector('[data-participant-id="device-alpha"]').remove();
+    document.querySelector('span').dataset.speaking = 'true';
+  });
+  await waitFor(2);
+  await finish(0);
+  await finish(1);
+  await page.evaluate(() => {
+    document.querySelector('span').dataset.speaking = 'false';
+    document.body.insertAdjacentHTML('beforeend', '<div data-requested-participant-id="device-alpha"><b aria-label="Speaking">A</b></div>');
+  });
+  await waitFor(1);
+  await finish(2);
+  await page.evaluate(() => { document.querySelector('span').dataset.speaking = 'true'; });
+  await waitFor(null);
+  await finish(3);
+  const result = await panel(async until => {
+    const { listMeetings } = await import('./lib/history.js');
+    await until(async () => (await listMeetings())[0]?.turns.length === 4, 'encrypted archive');
+    const cards = selector => Array.from(document.querySelectorAll(selector + ' article'), card => {
+      const badge = card.querySelector('.speaker-badge');
+      return badge ? [badge.innerText, getComputedStyle(badge).backgroundColor] : null;
+    });
+    const live = cards('#turns');
+    const title = document.querySelector('#feed-title').innerText;
+    const { body, session, preview } = window.liveProbe;
+    const archive = (await listMeetings())[0];
+    document.querySelector('#stop').click();
+    document.querySelector('#back').click();
+    document.querySelector('#history-open').click();
+    await until(() => document.querySelector('.history-item'), 'history list');
+    document.querySelector('.history-item').click();
+    return { live, title, sent: JSON.stringify([body.input, session, preview]), archive,
+      saved: cards('#history-turns'), cleared: !document.querySelector('#feed-title').title };
+  });
+  assert.equal(result.title, 'Sprint review');
+  assert.equal(result.archive.title, result.title);
+  assert.equal(result.cleared, true);
+  assert.doesNotMatch(result.sent, /Sprint review|speaker|Private name|device-|abc-defg-hij/i);
+  assert.doesNotMatch(JSON.stringify(result.archive), /Private name|device-|abc-defg-hij/);
+  assert.deepEqual(result.live.map(b => b?.[0]), ['Speaker 1', 'Speaker 2', 'Speaker 1', undefined]);
+  assert.equal(result.live[0][1], result.live[2][1]);
+  assert.notEqual(result.live[0][1], result.live[1][1]);
+  assert.deepEqual(result.live, result.saved);
 });
 
 test('Meet follows language changes in one session while keeping Spanish captions and Japanese replies', { timeout: 35000 }, async t => {

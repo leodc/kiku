@@ -168,6 +168,8 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   const list = await entries(reopened, 1);
   assert.equal(await list.locator('.history-pair').innerText(), 'To EN');
   await list.first().click();
+  assert.equal(await reopened.innerText('#history-title'), 'Google Meet');
+  assert.equal(await reopened.locator('#history-turns .speaker-badge').count(), 0);
   assert.equal(await reopened.locator('#history-turns .source-language').count(), 0);
   assert.match(await reopened.innerText('#history-turns'), /How is testing going/);
   await reopened.click('#history-turns details summary');
@@ -187,6 +189,55 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   const cleared = await reopened.evaluate(() => chrome.storage.local.get(null));
   assert.ok(!cleared.profile);
   assert.ok(!Object.keys(cleared).some(key => key.startsWith('meeting:')));
+});
+
+test('a late Meet title is searchable and speaker colors survive a browser restart', async t => {
+  const openPanel = temporaryProfile(t);
+  const page = await openPanel({ saveHistory: true });
+  const saved = await page.evaluate(async () => {
+    const { meetingHistory } = await import('./lib/meeting-history.js');
+    const { listMeetings } = await import('./lib/history.js');
+    const archive = meetingHistory({ settings: { saveHistory: true } });
+    const turn = { time: '00:04', sourceLanguage: 'ja', text: 'おはよう。', translation: 'Good morning.' };
+    archive.begin('video', 'en');
+    archive.setTitle('Video title');
+    archive.track(turn);
+    archive.begin('meet', 'en');
+    archive.setTitle('Meet - abc-defg-hij');
+    archive.track({ ...turn, speaker: 1, addressed: true });
+    archive.track({ ...turn, speaker: 2 });
+    archive.track({ ...turn, speaker: 1 });
+    const before = await listMeetings();
+    archive.setTitle('Meet - Sprint <review>');
+    archive.end();
+    archive.setTitle('Stale title');
+    return { before, after: await listMeetings() };
+  });
+  assert.equal(saved.before.length, 1);
+  assert.equal(saved.before[0].title, undefined);
+  assert.deepEqual(saved.after, [{ ...saved.before[0], title: 'Sprint <review>' }]);
+
+  const reopened = await openPanel();
+  await reopened.click('#history-open');
+  const list = await entries(reopened, 1);
+  assert.equal(await list.locator('.history-name').innerText(), 'Sprint <review>');
+  await reopened.fill('#history-search', 'no match');
+  await entries(reopened, 0);
+  await reopened.fill('#history-search', 'SPRINT');
+  await (await entries(reopened, 1)).first().click();
+  assert.equal(await reopened.innerText('#history-title'), 'Sprint <review>');
+  const badges = reopened.locator('#history-turns time + .speaker-badge');
+  assert.deepEqual(await badges.allInnerTexts(), ['Speaker 1', 'Speaker 2', 'Speaker 1']);
+  const colors = await badges.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor, style.borderColor];
+  }));
+  assert.deepEqual(colors[0], colors[2]);
+  assert.notDeepEqual(colors[0], colors[1]);
+  assert.equal(await reopened.innerText('#history-turns .speaker-badge + .source-language + .tag'), 'For you?');
+  await reopened.click('#history .close');
+  await reopened.waitForFunction(() => document.querySelector('#history-title').textContent === 'Meeting history');
+  assert.equal(await reopened.textContent('#history-turns'), '');
 });
 
 test('history identifies mixed and single-language meetings and shows original text once', async t => {

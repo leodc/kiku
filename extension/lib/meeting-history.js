@@ -1,4 +1,4 @@
-import { listMeetings, saveMeeting, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
+import { listMeetings, meetingTitle, saveMeeting, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
 
 const byId = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -18,7 +18,7 @@ function direction({ turns, target }) {
   return from + ' → ' + to;
 }
 
-export function meetingHistory({ settings, appendLine, toast }) {
+export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
   const dialog = byId('history');
   const search = byId('history-search');
   const list = byId('history-list');
@@ -48,7 +48,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
     const query = search.value.trim().toLowerCase();
     list.replaceChildren();
     for (const meeting of records) {
-      const match = meeting.turns.find(turn =>
+      const match = meeting.title?.toLowerCase().includes(query) ? meeting.turns[0] : meeting.turns.find(turn =>
         [turn.translation, turn.text, turn.reading, ...Object.values(turn.reply ?? {})]
           .some(text => text.toLowerCase().includes(query)));
       if (!match) continue;
@@ -59,7 +59,13 @@ export function meetingHistory({ settings, appendLine, toast }) {
         element('span', direction(meeting), 'history-pair'));
       const preview = element('span', match.translation, 'history-preview');
       preview.lang = meeting.target;
-      item.append(info, preview, element('small', count + (count === 1 ? ' message' : ' messages')));
+      item.append(info);
+      if (meeting.title) {
+        const name = element('span', meeting.title, 'history-name');
+        name.dir = 'auto';
+        item.append(name);
+      }
+      item.append(preview, element('small', count + (count === 1 ? ' message' : ' messages')));
       item.onclick = () => showMeeting(meeting);
       list.append(item);
     }
@@ -71,7 +77,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
     active = meeting;
     byId('history-home').hidden = true;
     byId('history-back').hidden = byId('history-detail').hidden = false;
-    byId('history-title').textContent = 'Google Meet';
+    byId('history-title').textContent = meeting.title || 'Google Meet';
     byId('history-date').textContent = date.format(meeting.startedAt);
     turns.replaceChildren();
     if (meeting.truncated) turns.append(element('p', 'Only the most recent messages fit in this record.', 'hint'));
@@ -79,6 +85,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
       const row = element('article');
       const meta = element('div', '', 'meta');
       meta.append(element('time', turn.time));
+      if (turn.speaker) meta.append(speakerBadge(turn.speaker));
       const language = turn.sourceLanguage;
       if (language) meta.append(element('span', language === 'mul' ? 'MIX' : language.toUpperCase(), 'source-language'));
       if (turn.addressed) meta.append(element('span', 'For you?', 'tag'));
@@ -118,6 +125,7 @@ export function meetingHistory({ settings, appendLine, toast }) {
     search.value = '';
     list.replaceChildren();
     turns.replaceChildren();
+    byId('history-title').textContent = 'Meeting history';
     byId('history-date').textContent = '';
     byId('history-detail').hidden = byId('history-back').hidden = true;
     byId('history-home').hidden = byId('history-clear').hidden = true;
@@ -201,17 +209,30 @@ export function meetingHistory({ settings, appendLine, toast }) {
       : undefined;
   }
 
+  function save() {
+    saveMeeting(recording).catch(() => toast('Couldn’t save meeting history.'));
+  }
+
+  function setTitle(value) {
+    if (!recording) return;
+    const title = meetingTitle(value);
+    if (!title || title === recording.title) return;
+    recording.title = title;
+    // The page can supply the title after the last completed caption.
+    if (recording.turns.length) save();
+  }
+
   function track(turn) {
     if (!recording || turn.provisional) return;
     if (!recording.turns.includes(turn)) recording.turns.push(turn);
     if (turn.pending || !turn.translation) return;
     // saveMeeting immediately snapshots just the completed text fields and
     // serializes writes. Closing the panel retains previously completed turns.
-    saveMeeting(recording).catch(() => toast('Couldn’t save meeting history.'));
+    save();
   }
 
   return {
-    mount, begin, track, reset,
+    mount, begin, setTitle, track, reset,
     end() { recording = undefined; },
     clear() { reset(); return clearMeetings(); },
   };

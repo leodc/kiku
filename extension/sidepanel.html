@@ -123,7 +123,7 @@
 
     <section id="meeting" aria-label="Live translation" hidden>
       <div class="toolbar row">
-        <div><h1 id="feed-title">Conversation</h1><span id="pair"></span></div>
+        <div><h1 id="feed-title" dir="auto">Conversation</h1><span id="pair"></span></div>
         <button id="context" class="link"><svg><use href="#i-notes"/></svg>Context</button>
       </div>
       <div id="feed" tabindex="0" role="log" aria-label="Translations">
@@ -203,7 +203,7 @@
     </div>
     <div id="history-home">
       <p id="history-note" class="hint"></p>
-      <input type="search" id="history-search" spellcheck="false" aria-label="Search meetings" autocomplete="off" placeholder="Search transcripts and replies">
+      <input type="search" id="history-search" spellcheck="false" aria-label="Search meetings" autocomplete="off" placeholder="Search titles, transcripts and replies">
       <div id="history-list"></div>
       <div class="row">
         <button class="link" id="history-settings">History settings</button>
@@ -255,7 +255,7 @@
       </div>
       <div class="field" id="storage-settings">
         <label for="save-history" class="row">Save meeting history<input type="checkbox" id="save-history" aria-describedby="history-hint"></label>
-        <p class="hint" id="history-hint">Keep Meet text and replies here. Up to 20 meetings for 30 days. No audio. Ask permission first.</p>
+        <p class="hint" id="history-hint">Save titles, speaker numbers, captions and replies here. Up to 20 meetings for 30 days. No audio. Ask first.</p>
       </div>
       <fieldset class="field" id="conversation-settings">
         <legend>Conversation</legend>
@@ -286,6 +286,7 @@
     <div class="row"><h2>How to use Kiku</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <p>On the tab you want to hear, click the Kiku fox in Chrome’s toolbar or choose <b>Extensions → Kiku</b>. Do this even if the panel is open. Choose <b>Meeting</b> or <b>Video</b> in the banner and select Spanish or English. Add your OpenAI API key in <b>Settings</b>. API charges apply.</p>
     <p><b>Meeting</b> works with Google Meet. Review your aliases and notes. Ask participants for permission before you click <b>Start listening</b>. Check suggested replies before speaking, or click <b>Suggest</b> to request one.</p>
+    <p>In Meet, Kiku uses visible speaking indicators to assign a number and color for this call. If labels are missing, try opening Meet’s <b>People</b> panel. Labels can be wrong when people talk over each other. Speaker numbers and the meeting title stay local.</p>
     <p><b>Video</b> adds live captions on HTTPS sites. Click <b>Start translating</b> and play the video. Use audio you may share with OpenAI. Protected content may be silent. Kiku leaves your meeting profile and notes out of video translations.</p>
     <p>Kiku detects the spoken language for each caption in both modes. <b>MIX</b> means someone used multiple languages in one turn. In <b>Settings</b>, enable <b>Original</b> to see the transcript or <b>Rōmaji</b> for Japanese pronunciation.</p>
     <p>Open <b>Translate</b> at the bottom to type a phrase. Press Enter to send it to OpenAI or Shift+Enter for a new line. API charges apply. Japanese results show only rōmaji. You can also translate Japanese into Spanish or English. Press Escape to close and clear the text.</p>

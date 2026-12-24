@@ -135,7 +135,9 @@ input::placeholder, textarea::placeholder { color: #757f90; opacity: 1; }
 #controls .pill { color: var(--rust); }
 #meeting { padding: 0 var(--pad); display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .toolbar { padding-block: 11px; border-block: 1px solid #ebecef; }
-.toolbar h1 { font-size: 17px; }
+.toolbar > div { min-width: 0; }
+.toolbar h1 { font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#pair, #context { flex: none; }
 #pair { font-size: 11px; font-weight: 700; color: #536076; padding: 3px 7px; background: var(--light); border-radius: 6px; }
 #feed { overflow-y: auto; min-height: 0; flex: 1; margin-inline: calc(-1 * var(--pad)); padding: 0 var(--pad); scrollbar-width: thin; }
 #waiting { display: grid; height: 100%; place-items: center; align-content: center; text-align: center; }
@@ -144,7 +146,15 @@ input::placeholder, textarea::placeholder { color: #757f90; opacity: 1; }
 .wave svg { width: 30px; height: 30px; }
 article { padding: 14px 0; }
 article + article { border-top: 1px solid #e8eaef; }
-.meta { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; gap: 7px; }
+.speaker-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px;
+  color: hsl(var(--hue) 60% 27%); background: hsl(var(--hue) 67% 94%);
+  border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.speaker-badge::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--hue) 62% 44%);
+}
+.meta { flex-wrap: wrap; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; gap: 7px; }
 .source-language {
   background: var(--light); color: #536076; border-radius: 5px;
   font-size: 10.5px; font-weight: 700; padding: 2px 5px;
@@ -379,7 +389,8 @@ dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
   position: sticky; z-index: 1; top: -19px; background: white;
   border-bottom: 1px solid var(--line); margin-top: -19px; padding: 16px 0 10px;
 }
-.history-top h2 { margin-right: auto; }
+.history-top h2 { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+.history-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 750; }
 #history-note { margin: 13px 0; }
 #history-search { border-radius: 10px; border: 1px solid var(--line); height: 40px; padding-inline: 11px; font-size: 13px; }
 #history-search:focus { border-color: var(--rust); }

@@ -1,6 +1,8 @@
 import { protectStorage, loadDraft } from './lib/session.js';
 import { containsSecret, redactSecrets } from './lib/secrets.js';
 import { interpret, interpretPreview } from './lib/interpret.js';
+import { meetingTitle } from './lib/history.js';
+import { observeMeetSpeakers } from './lib/meet-speakers.js';
 import { meetingHistory } from './lib/meeting-history.js';
 import { textTranslator } from './lib/translator.js';
 import { settingsMenu } from './lib/settings.js';
@@ -46,7 +48,7 @@ const settings = settingsMenu({
   },
 });
 
-const archive = meetingHistory({ settings, appendLine, toast });
+const archive = meetingHistory({ settings, appendLine, toast, speakerBadge });
 const translator = textTranslator({ settings, appendLine });
 
 function toast(text) {
@@ -176,6 +178,15 @@ function showPartial(text) {
   if (follow) scrollDown();
 }
 
+function speakerBadge(number) {
+  const badge = document.createElement('span');
+  badge.className = 'speaker-badge';
+  badge.textContent = 'Speaker ' + number;
+  // Space successive speakers around the color wheel, including on archive replay.
+  badge.style.setProperty('--hue', (220 + (number - 1) * 137.508) % 360);
+  return badge;
+}
+
 function renderTurn(turn) {
   if (!turn.text) {
     turn.element?.remove();
@@ -193,6 +204,11 @@ function renderTurn(turn) {
     byId('turns').append(article);
   }
   const article = turn.element;
+  if (turn.speaker !== turn.shownSpeaker) {
+    article.querySelector('.speaker-badge')?.remove();
+    if (turn.speaker) article.querySelector('time').after(speakerBadge(turn.speaker));
+    turn.shownSpeaker = turn.speaker;
+  }
   const language = article.querySelector('.source-language');
   language.hidden = !turn.sourceLanguage;
   language.textContent = turn.sourceLanguage === 'mul' ? 'MIX' : turn.sourceLanguage?.toUpperCase() || '';
@@ -298,6 +314,9 @@ function reset(message) {
   byId('controls').hidden = byId('meeting').hidden = true;
   byId('tools').hidden = byId('setup').hidden = false;
   byId('turns').replaceChildren();
+  byId('feed-title').textContent = 'Conversation';
+  byId('feed-title').removeAttribute('title');
+  byId('origin').textContent = 'Tab audio only';
   byId('who').textContent = byId('what').textContent = '';
   selectTurn(null);
   showPartial('');
@@ -371,6 +390,7 @@ async function start() {
   byId('level').value = 0;
   byId('pair').textContent = 'Auto → ' + target.toUpperCase();
   byId('context').hidden = video;
+  byId('feed-title').removeAttribute('title');
   byId('feed-title').textContent = video ? 'Live captions' : 'Conversation';
   byId('origin').textContent = video ? 'Tab audio' : 'Google Meet audio';
   byId('waiting').querySelector('h2').textContent = video ? 'Connecting to video' : 'Connecting to Meet';
@@ -385,15 +405,27 @@ async function start() {
     if (!video && (containsSecret(options.aliases, apiKey) || containsSecret(options.context, apiKey))) {
       return reset('Remove the API key from meeting notes and aliases before starting.');
     }
-    const { stream, audioContext } = await captureTab({
+    const { stream, audioContext, meetTab } = await captureTab({
       source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
+      onMeetingTitle(value, room) {
+        const heading = byId('feed-title');
+        if (signal.aborted || heading.title) return;
+        const title = meetingTitle(value, apiKey, room);
+        if (!title) return;
+        heading.textContent = heading.title = title;
+        archive.setTitle(title);
+      },
     });
+    if (signal.aborted) return;
     await startTranscription({
       stream, audioContext, signal, source, apiKey, keywords,
       ...(video ? {
         onPartial: showPartial,
         onFinal: text => chat.add(text, elapsed(session.started ?? performance.now())),
       } : {
+        getSpeaker: observeMeetSpeakers(meetTab, signal, number => {
+          byId('origin').replaceChildren(number ? speakerBadge(number) : 'Google Meet audio');
+        }),
         onItem: item => chat.update(item, elapsed(session.started ?? performance.now())),
         onPause: chat.closeTurn,
       }),
