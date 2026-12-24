@@ -100,11 +100,8 @@ header { padding: 0 var(--pad); height: clamp(57px, 8dvh, 74px); flex: none; }
 #video-guide h2 { font-size: 15px; letter-spacing: -.015em; }
 #video-guide p { margin-top: 4px; font-size: 13px; line-height: 1.55; color: #536076; }
 .languages { padding-block: clamp(13px, 2.35dvh, 23px); border-bottom: 1px solid #e6e8ec; }
-.languages > span { font-weight: 650; font-size: 14.5px; gap: 9px; }
-.flag {
-  width: 25px; height: 17px; border-radius: 3px; border: 1px solid #dcdce1;
-  background: radial-gradient(circle, #bb0c38 0 4.6px, white 5px); box-shadow: 0 1px 2px #19263b0b;
-}
+.languages > span { font-weight: 650; font-size: 14.5px; gap: 9px; white-space: nowrap; }
+.languages > span svg { color: var(--rust); width: 19px; height: 19px; }
 .languages > svg { color: #89909a; width: 20px; height: 20px; }
 .targets { gap: 2px; border-radius: 11px; padding: 3px; background: var(--light); width: 54%; }
 .targets button { flex: 1; min-width: 0; color: var(--muted); font-size: 13.5px; border-radius: 8px; height: 32px; }
@@ -148,6 +145,10 @@ input::placeholder, textarea::placeholder { color: #757f90; opacity: 1; }
 article { padding: 14px 0; }
 article + article { border-top: 1px solid #e8eaef; }
 .meta { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; gap: 7px; }
+.source-language {
+  background: var(--light); color: #536076; border-radius: 5px;
+  font-size: 10.5px; font-weight: 700; padding: 2px 5px;
+}
 .tag { background: var(--tint); color: var(--rust); padding: 3px 7px; border-radius: 6px; font-weight: 700; }
 .action { margin-left: auto; color: var(--muted); flex: none; font-size: 12px; }
 .action:hover, article.selected .action { color: var(--rust); }
@@ -193,8 +194,12 @@ dialog h3 { color: var(--muted); margin-top: 18px; }
 dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 9px 15px; border-radius: 10px; background: var(--ink); color: white; font-size: 13px; text-align: center; }
 
+@media (max-width: 375px) {
+  .languages, .languages > span { gap: 5px; }
+  .languages > svg { width: 16px; }
+}
 @media (max-width: 355px) {
-  .languages, #controls, #tools { gap: 7px; }
+  #controls, #tools { gap: 7px; }
   .link, .hint { font-size: 11.5px; }
   label { font-size: 13px; }
   .languages > span, .targets button { font-size: 13px; }

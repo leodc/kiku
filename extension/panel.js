@@ -193,13 +193,19 @@ function renderTurn(turn) {
     byId('turns').append(article);
   }
   const article = turn.element;
-  article.querySelector('.original').textContent = turn.text;
+  const language = article.querySelector('.source-language');
+  language.hidden = !turn.sourceLanguage;
+  language.textContent = turn.sourceLanguage === 'mul' ? 'MIX' : turn.sourceLanguage?.toUpperCase() || '';
+  const original = article.querySelector('.original');
+  original.lang = turn.sourceLanguage || '';
+  original.textContent = turn.text;
   article.querySelector('.reading').textContent = turn.reading || '';
   const tag = article.querySelector('.tag');
   tag.hidden = !turn.addressed;
   tag.title = turn.reason || '';
   const output = article.querySelector('.translation');
   const caption = turn.translation || turn.preview;
+  original.hidden = turn.text === caption;
   output.lang = caption ? target : 'en';
   output.textContent = [caption, turn.error].filter(Boolean).join('\n') || 'Translating…';
   output.classList.toggle('pending', !caption && turn.pending);
@@ -363,12 +369,12 @@ async function start() {
   byId('back').hidden = byId('endMessage').hidden = byId('latest').hidden = true;
   byId('monitor').hidden = false;
   byId('level').value = 0;
-  byId('pair').textContent = 'JA → ' + target.toUpperCase();
+  byId('pair').textContent = 'Auto → ' + target.toUpperCase();
   byId('context').hidden = video;
   byId('feed-title').textContent = video ? 'Live captions' : 'Conversation';
   byId('origin').textContent = video ? 'Tab audio' : 'Google Meet audio';
   byId('waiting').querySelector('h2').textContent = video ? 'Connecting to video' : 'Connecting to Meet';
-  byId('waiting').querySelector('p').textContent = 'Starting Japanese transcription…';
+  byId('waiting').querySelector('p').textContent = 'Starting live transcription…';
 
   archive.begin(source, target);
   setState('connecting', 'Connecting', 'Cancel', 'close');
@@ -400,7 +406,7 @@ async function start() {
     byId('waiting').querySelector('h2').textContent = 'Waiting for audio';
     byId('waiting').querySelector('p').textContent = video ?
       'Play the video with sound on. Protected content may be silent.' :
-      'Translations will appear here when someone speaks Japanese.';
+      'Kiku will detect the language as people speak.';
   } catch (error) {
     interrupt(error.message);
   }

@@ -5,6 +5,7 @@ import { openAudioTab, playTone } from './helper.js';
 const notes = 'My ticket ABC-123 is in review.';
 const question = 'ミナさん、チケットの進捗はどうですか？';
 const answer = {
+  sourceLanguage: 'ja',
   translation: 'Mina, how is the ticket going?',
   reading: 'Mina-san, chiketto no shinchoku wa dō desu ka?',
   addressed: true,
@@ -100,10 +101,12 @@ async function startMeeting(until, {
   get('start').click();
   await until(() => get('status').dataset.state === 'live' && probe.channel?.readyState === 'open',
     'the live WebRTC session', 10000);
+  const transcription = probe.session.audio.input.transcription;
   return {
     type: probe.session.type,
-    delay: probe.session.audio.input.transcription.delay,
-    keywords: probe.session.audio.input.transcription.keywords ?? [],
+    delay: transcription.delay,
+    languageHint: 'language' in transcription || 'languages' in transcription,
+    keywords: transcription.keywords ?? [],
     context: get('context').checkVisibility(),
     authorization: probe.authorization,
     tracks: remote.getReceivers().map(receiver => receiver.track.kind),
@@ -141,6 +144,7 @@ async function transcribe(until, question) {
     pendingMeetings, pendingReply, preview: probe.preview,
     action: document.querySelector('#turns button').checkVisibility(),
     schema: probe.body.text.format.name,
+    languageRequested: probe.body.text.format.schema.required.includes('sourceLanguage'),
     input: JSON.parse(probe.body.input),
     instructions: probe.body.instructions,
     readingRequested: 'reading' in probe.body.text.format.schema.properties,
@@ -234,7 +238,7 @@ for (const [source, url] of [
     });
     assert.deepEqual(start, {
       type: 'transcription', authorization: 'Bearer temporary-test-token', tracks: ['audio'],
-      delay: 'low', context: meeting, keywords: meeting ? ['Mina', 'ミナ', 'ABC-123'] : [],
+      delay: 'low', languageHint: false, context: meeting, keywords: meeting ? ['Mina', 'ミナ', 'ABC-123'] : [],
     });
 
     if (meeting) {
@@ -261,6 +265,7 @@ for (const [source, url] of [
     assert.equal(turn.pendingMeetings, 0);
     assert.equal(turn.pendingReply, false);
     assert.equal(turn.schema, meeting ? 'meeting_turn' : 'video_caption');
+    assert.ok(turn.languageRequested);
     assert.deepEqual(turn.input, meeting ? { names: ['Mina', 'ミナ'], context: notes, history: [], text: question }
       : { history: [], text: question });
     assert.match(turn.instructions, /into English/);
@@ -456,5 +461,65 @@ test('Meet revises one Spanish caption and copies only the recovered Japanese re
     count: 2, flagged: true, recovery: { ja: '確認しました。' },
     reading: 'Reading unavailable', canCopy: false, saved: [prefix + correction, followUp],
   });
+  await panel(stopMeeting);
+});
+
+test('Meet follows language changes in one session while keeping Spanish captions and Japanese replies', { timeout: 35000 }, async t => {
+  const { panel } = await openAudioTab(t, 'https://meet.google.com/abc-defg-hij');
+  const reply = { es: 'Está en revisión.', ja: 'レビュー中です。', romaji: 'Rebyū chū desu.' };
+  const question = 'Mina, how is the ticket going?';
+  const turns = [
+    { text: '始めましょう。', sourceLanguage: 'ja', translation: 'Empecemos.', reading: 'Hajimemashō.' },
+    { text: question, sourceLanguage: 'en', translation: 'Mina, ¿cómo va el ticket?', reading: question, reply },
+    { text: 'ありがとうございます。', sourceLanguage: 'ja', translation: 'Gracias.', reading: 'Arigatō gozaimasu.' },
+    { text: '次の手順は in the notes.', sourceLanguage: 'mul', translation: 'Los siguientes pasos están en las notas.' },
+    { text: 'Hasta mañana.', sourceLanguage: 'es', translation: 'Hasta mañana.', reading: 'Hasta manana.' },
+  ];
+  await panel(startMeeting, { source: 'meet', target: 'es', notes, previews: { 'Mina, how': 'Mina, ¿cómo' } });
+  const result = await panel(async (until, turns) => {
+    const probe = window.liveProbe;
+    const { channel, session, send } = probe;
+    const get = id => document.getElementById(id);
+    get('settings').click();
+    get('show-japanese').click();
+    get('show-romaji').click();
+    get('save-settings').click();
+    await until(() => !get('settings-dialog').open, 'caption preferences');
+    const feed = get('turns');
+    for (const [index, { text, reply, ...caption }] of turns.entries()) {
+      probe.answer = { reading: '', ...caption, addressed: Boolean(reply), reply: reply ?? null,
+        reason: reply ? 'They called you by name.' : '' };
+      const id = 'speech-' + index;
+      send(id, 'input_audio_buffer.committed');
+      if (index === 1) {
+        send(id, 'conversation.item.input_audio_transcription.delta', { delta: 'Mina, how' });
+        await until(() => feed.querySelector('.streaming')?.innerText === 'Mina, ¿cómo', 'the English preview');
+      }
+      send(id, 'conversation.item.input_audio_transcription.completed', { transcript: text });
+      await until(() => feed.childElementCount === index + 1 &&
+        feed.lastChild.querySelector('.translation').innerText === caption.translation, 'the Spanish caption for ' + id);
+    }
+    return {
+      connected: probe.session === session && probe.channel === channel && channel.readyState === 'open',
+      pair: get('pair').textContent, preview: probe.preview,
+      cards: Array.from(feed.children, card => [
+        card.querySelector('.source-language').innerText, card.querySelector('.translation').lang,
+        card.querySelector('.original').checkVisibility(), card.querySelector('.reading').textContent,
+        card.querySelector('.tag').checkVisibility(),
+      ]),
+      reply: Array.from(get('reply').querySelectorAll('p'), line => line.innerText),
+    };
+  }, turns);
+  assert.ok(result.connected);
+  assert.equal(result.pair, 'Auto → ES');
+  assert.deepEqual(result.preview, { text: 'Mina, how', history: [turns[0].text] });
+  assert.deepEqual(result.cards, [
+    ['JA', 'es', true, turns[0].reading, false],
+    ['EN', 'es', true, '', true],
+    ['JA', 'es', true, turns[2].reading, false],
+    ['MIX', 'es', true, '', false],
+    ['ES', 'es', false, '', false],
+  ]);
+  assert.deepEqual(result.reply, [reply.es, reply.romaji, reply.ja]);
   await panel(stopMeeting);
 });

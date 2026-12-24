@@ -63,8 +63,11 @@ test('the English setup starts empty and offers Meeting and Video', async t => {
   assert.deepEqual(await page.locator('#source option').evaluateAll(options => options.map(o => o.value)),
     ['meet', 'video']);
   assert.equal(await page.innerText('#start'), 'Start listening');
+  assert.equal(await page.innerText('.languages > span'), 'Auto-detect');
+  assert.ok(await page.locator('.languages > span').evaluate(el => el.clientHeight < 30));
   await page.selectOption('#source', 'video');
   assert.equal(await page.innerText('#start'), 'Start translating');
+  assert.equal(await page.innerText('.languages > span'), 'Auto-detect');
 });
 
 test('sensitive fields opt out of spelling services and form history', async t => {
