@@ -6,6 +6,7 @@
     "test": "node --test tests/*.test.js",
     "test:browser": "node --test tests/browser/*.test.js",
     "local:build": "node scripts/local-mac.mjs build",
+    "local:demo": "node scripts/local-demo.mjs",
     "local:install": "node scripts/local-mac.mjs install",
     "local:uninstall": "node scripts/local-mac.mjs uninstall",
     "package": "node scripts/package.mjs",
