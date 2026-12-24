@@ -40,11 +40,11 @@
       </svg>
       Kiku
     </strong>
-    <span>Updated <time datetime="2026-12-23">December 23, 2026</time></span>
+    <span>Updated <time datetime="2026-12-24">December 24, 2026</time></span>
   </header>
   <main>
     <h1>Privacy and data handling</h1>
-    <p class="summary">Kiku translates Japanese speech from Google Meet and web videos into Spanish or English. It sends audio and text directly to OpenAI using your API key. You can save your API key and meeting history separately in Chrome. Both options are off by default.</p>
+    <p class="summary">Kiku detects the language of speech in Google Meet and web videos and shows captions in Spanish or English. It sends audio and text directly to OpenAI using your API key. You can save your API key and meeting history separately in Chrome. Both options are off by default.</p>
 
     <h2>When you start listening</h2>
     <p>Get permission from participants to process their voices and words with OpenAI. Ask before keeping a transcript, too. For work meetings, follow your organization’s rules. Use only videos you have permission to process.</p>
@@ -54,11 +54,11 @@
     <h2>What OpenAI receives</h2>
     <ul>
       <li><strong>Credentials.</strong> Kiku uses your OpenAI API key to request translations and obtain a temporary credential for audio transcription. API charges apply. Like other online services, OpenAI receives connection information such as your IP address.</li>
-      <li><strong>Meeting.</strong> Kiku sends tab audio and may include aliases and ticket IDs as transcription hints. For live previews, it sends the current Japanese transcript, up to four previous turns from this call and the selected language. Final translations and reply suggestions also use your aliases and notes. To recover a missing or invalid reading, Kiku may send the suggested Japanese reply alone once more. Live previews and retries can increase API usage.</li>
-      <li><strong>Video.</strong> Kiku sends tab audio, the current Japanese transcript, up to two preceding segments from this video session and the selected language. Video excludes your saved name, aliases, meeting notes and meeting history. It skips question detection and reply suggestions.</li>
+      <li><strong>Meeting.</strong> Kiku sends tab audio and may include aliases and ticket IDs as transcription hints. For live previews, it sends the current transcript, up to four previous turns from this call and the selected language. Final translations and reply suggestions also use your aliases and notes. To recover a missing or invalid reading, Kiku may send the suggested Japanese reply alone once more. Live previews and retries can increase API usage.</li>
+      <li><strong>Video.</strong> Kiku sends tab audio, the current transcript, up to two preceding segments from this video session and the selected language. Video excludes your saved name, aliases, meeting notes and meeting history. It skips question detection and reply suggestions.</li>
       <li><strong>Typed text.</strong> When you use <strong>Translate</strong>, that request contains the text you submit and the translation direction. It excludes meeting notes, aliases and conversation history. If you are already listening, audio processing continues separately.</li>
     </ul>
-    <p>Both modes process transcripts even when you hide Japanese text in the panel. These requests use HTTPS and encrypted WebRTC. They go directly to OpenAI. Kiku has no intermediary server and sends no copies to its developer. Kiku requests that OpenAI skip saving Responses API results by setting <code>store</code> to <code>false</code>. OpenAI may retain data for abuse monitoring under its <a href="https://developers.openai.com/api/docs/guides/your-data">API data controls</a>. Deleting data in Chrome does not remove data already sent to OpenAI.</p>
+    <p>Both modes process transcripts even when you hide the original text in the panel. These requests use HTTPS and encrypted WebRTC. They go directly to OpenAI. Kiku has no intermediary server and sends no copies to its developer. Kiku requests that OpenAI skip saving Responses API results by setting <code>store</code> to <code>false</code>. OpenAI may retain data for abuse monitoring under its <a href="https://developers.openai.com/api/docs/guides/your-data">API data controls</a>. Deleting data in Chrome does not remove data already sent to OpenAI.</p>
 
     <h2>What stays in this Chrome profile</h2>
     <p>Kiku runs in regular Chrome windows only. Text fields request that the browser disable spelling checks and form autocomplete.</p>
@@ -71,7 +71,7 @@
     </ul>
 
     <h2>Optional meeting history</h2>
-    <p>When you enable <strong>Save meeting history</strong> in Settings, Kiku saves translated Google Meet conversations locally. Records include times, the target language, original Japanese, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
+    <p>When you enable <strong>Save meeting history</strong> in Settings, Kiku saves translated Google Meet conversations locally. Records include times, the target language, original transcripts, detected languages, translations, available rōmaji, question indicators and suggested replies. They can contain names or facts from your notes even though Kiku excludes the notes and alias fields themselves. Meeting URLs, API credentials, audio, video sessions and typed translations are excluded.</p>
     <p>Kiku keeps up to 20 recent meetings within a 5 MiB history limit. It drops the earliest turns of a meeting that exceeds 2 MiB before encryption. Kiku removes meetings at least 30 days old when it next checks history. Older records may remain on disk while the extension is idle.</p>
     <p>Kiku encrypts saved names, aliases and meeting contents with AES-GCM. The browser keeps a non-exportable encryption key in the same profile. History identifiers, start times and display preferences remain readable locally. Anyone using the unlocked Chrome profile can open Kiku and read saved meetings. Keep access to your browser private.</p>
 
@@ -88,6 +88,6 @@
     <p>For workplace use, share this page with your IT team and confirm that your organization permits tab audio processing and any local transcript storage. Use an approved API project and key.</p>
     <p>For questions, contact the repository owner through <a href="https://github.com/leodc/kiku/issues">Kiku’s public issue tracker</a>. Keep API keys, meeting details, transcripts, personal information and sensitive screenshots out of reports.</p>
   </main>
-  <footer>Kiku · Japanese Interpreter for Meetings and Videos</footer>
+  <footer>Kiku · Live Interpreter for Meetings and Videos</footer>
 </body>
 </html>

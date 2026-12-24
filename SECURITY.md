@@ -26,12 +26,12 @@ See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks an
 | Tab address | Kiku checks the selected tab’s URL in memory to validate the source and stop capture on navigation. It sends no URL to OpenAI and keeps no browsing log. |
 | Drafts | Meeting keeps an encrypted draft per window in session memory. Closing the window removes its draft. Video has no draft and excludes the saved name, aliases and meeting notes. |
 | Audio | Kiku streams tab audio to OpenAI over WebRTC. Only Meeting may send aliases and ticket IDs as transcription hints. Kiku does not save an audio file. |
-| Meeting translations and replies | Preview requests send the current Japanese speech and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
+| Meeting translations and replies | Preview requests send the current transcript and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
 | Video translations | Kiku sends the current transcript and up to two preceding segments from this video session for continuity. Video skips question detection, suggestions and saved meeting history. |
 | Optional meeting history | With explicit opt-in, Kiku saves completed Meet turns in the current profile for local review. Opening or searching History makes no OpenAI requests. |
 | Text you enter in **Translate** | Kiku sends the text you submit and your chosen translation direction to OpenAI. It excludes your aliases, notes and conversation history. Closing the translator or pressing Escape clears its input and result. |
 
-Both modes send transcripts for translation even when Japanese text is hidden. Selecting **Back to setup** or closing the panel clears the live view.
+Both modes send transcripts for translation even when the original text is hidden. Selecting **Back to setup** or closing the panel clears the live view.
 
 **Translate** works without a meeting and starts no audio capture. If you open it while listening, Kiku continues processing tab audio in the background. Stop listening first if you want to send only typed text.
 
@@ -39,7 +39,7 @@ Kiku sets `store: false` on Responses API requests. OpenAI may retain data in ab
 
 ## Saved meetings and deletion
 
-**Save meeting history** is off by default. Set it before starting a Google Meet session. History includes original Japanese, translations, available readings, question indicators, suggested replies, the target language and timestamps. Names and details from your notes can appear in those texts. The archive excludes the notes and alias fields, API credentials, audio, tab URLs, video sessions and typed translation sessions.
+**Save meeting history** is off by default. Set it before starting a Google Meet session. History includes original transcripts, detected languages, translations, available readings, question indicators, suggested replies, the target language and timestamps. Names and details from your notes can appear in those texts. The archive excludes the notes and alias fields, API credentials, audio, tab URLs, video sessions and typed translation sessions.
 
 Kiku encrypts saved names, aliases and meeting contents using AES-GCM. IndexedDB holds the non-extractable key in the same Chrome profile. Local record identifiers, start times, display preferences and the history setting remain readable. Anyone who can use that unlocked profile can read the saved conversations in Kiku.
 

@@ -3,7 +3,7 @@
 | Option | What you can check | API access and cost |
 | --- | --- | --- |
 | **Translate** in the extension | Translation of typed text with no meeting or tab capture required | Requires a personal key and incurs API charges |
-| **Video** | Japanese speech recognition and translation from an authorized web video | Requires a personal key and incurs API charges |
+| **Video** | Automatic speech recognition and translation from an authorized web video | Requires a personal key and incurs API charges |
 | `npm test` and `npm run test:browser` | Application logic, tab capture, WebRTC and the panel in Chromium with controlled inputs | No key or live API calls |
 
 ## Check your settings offline
@@ -58,11 +58,23 @@ Follow the [Video guide](../README.md#watch-a-video) with a Japanese clip you ha
 
 1. Select **Video**, pick a translation language and click **Start translating**. Play the clip with sound. The meter should move and the translation should appear as the speaker talks.
 2. Listen through a question. Video should show a translation with no question badge, **Suggest** button or reply card.
-3. Enable **Japanese** and **Rōmaji** in **Settings → Conversation**. Original Japanese should appear for earlier turns. New translations should include readings. Kiku never requests missing readings for earlier turns.
+3. Enable **Original** and **Rōmaji** in **Settings → Conversation**. Original transcripts should appear for earlier turns when they differ from the caption. New Japanese speech should include readings. Kiku never requests missing readings for earlier turns.
 4. Click **Translate** while the video plays. Check that new captions remain visible above the input. Scroll up in the conversation and close the input. Check that Kiku keeps your place. Click **Jump to latest** to resume following new captions.
 5. Click **Stop** and **Back to setup**. Switch to **Meeting**. Check that your meeting draft is intact and that **History** contains no new record for the video.
 
 To compare translation delays, use the same clip, playback speed, target language and reading preferences. For several sentences, note the interval from the end of speech to the first visible translated words. Track the time to the complete translation separately. Network and provider response times can vary between runs.
+
+## Check language switching
+
+With permission, start one Meet session using **Spanish**, the alias `Mina, ミナ` and the note `My ticket is in review.` Enable **Original** and **Rōmaji** in **Settings → Conversation**. Have another participant speak these lines with a pause between each. Kiku captures tab audio. This live check uses the paid API.
+
+1. 「今日の予定を確認しましょう。」 — Look for a **JA** card with a Spanish caption and Japanese pronunciation.
+2. “Mina, how is your ticket going?” — Look for **EN**, the Spanish translation and **For you?** with a Japanese reply based on your note. The English question should have no rōmaji.
+3. 「ありがとうございます。」 — Check that **JA** returns in the same session.
+4. “Ya terminamos por hoy.” — Look for one Spanish line, even with **Original** enabled.
+5. Try “We can start now, 準備ができました。” in one turn. Look for a coherent caption covering both parts and a **MIX** label. Short or noisy phrases can be misidentified.
+
+If saving was enabled with consent, check **History** for **Mixed → ES**. Repeat with English selected and confirm that English speech appears once while Japanese speech gets English captions.
 
 ## Check Meeting replies
 
@@ -72,7 +84,7 @@ The [live integration tests](../tests/browser/live.test.js) exercise the Meeting
 2. Have another participant say 「昨日の午後、ええと、午後ではなく午前中に確認しました。」 with short hesitations. Check that the first words appear before the sentence ends and that the same card resolves the correction to the morning. Kiku hears the tab’s audio, so speaking into your own microphone alone will not exercise this path.
 3. After a two-second pause, have them ask 「ミナさん、新しい項目はもう追加しましたか？」. Look for a separate card with **For you?**. Verify the reply says the field was added last night. Copy **Rōmaji** into a blank local document and compare it with the pronunciation of the Japanese line. If the reply is 「昨日の夜、もう追加しました。」, expect a reading like “Kinō no yoru, mō tsuika shimashita.”
 4. Wait for the cursor to disappear. Stop listening and check that the correction took one entry and the question another. Repeat with **English** and check both the translation and the meaning of the suggested reply.
-5. If Kiku misses a question, click **Suggest** to request a reply. Enable **Japanese** under **Settings → Conversation** to check the original transcript for misheard names.
+5. If Kiku misses a question, click **Suggest** to request a reply. Enable **Original** under **Settings → Conversation** to check the original transcript for misheard names.
 6. In **Settings → Suggested replies**, select **Rōmaji only**. The reply should include the selected language and rōmaji. Switch back to **Rōmaji + Japanese** to restore the Japanese script. Neither setting should change the conversation.
 
 ## Troubleshooting

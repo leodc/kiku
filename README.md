@@ -1,6 +1,6 @@
-# <img src="extension/assets/icon128.png" width="40" alt=""> Kiku · Japanese Interpreter for Meetings and Videos
+# <img src="extension/assets/icon128.png" width="40" alt=""> Kiku · Live Interpreter for Meetings and Videos
 
-Follow spoken Japanese in Spanish or English in Chrome’s side panel. Choose **Meeting** for a Google Meet call or **Video** for a web video. Both modes translate the selected tab’s audio and can show Japanese text and rōmaji.
+Read live captions in Spanish or English in Chrome’s side panel. Choose **Meeting** for Google Meet or **Video** for a web video. Kiku detects the spoken language as it changes, so a call can move from Japanese to English and back without restarting.
 
 | Mode | What you see | What Kiku uses |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Live previews can increase API usage. They include the current speech and up to 
 
 ## Watch a video
 
-1. Open a video with Japanese audio on an HTTPS page, such as YouTube. Use only audio you have permission to send to OpenAI. Chrome may be unable to capture audio from [protected content on Netflix](https://help.netflix.com/en/node/30321) or other streaming services.
+1. Open a video with spoken audio on an HTTPS page, such as YouTube. Use only audio you have permission to send to OpenAI. Chrome may be unable to capture audio from [protected content on Netflix](https://help.netflix.com/en/node/30321) or other streaming services.
 2. With the video tab active, click the **Kiku fox** in Chrome’s toolbar or choose **Extensions → Kiku**, even if the panel is already open. Chrome grants [temporary access to that tab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). Repeat this step after opening a new video tab.
 3. Select **Video** and choose **Spanish** or **English**. When you see **Video tab ready**, click **Start translating** and play the video with sound. Kiku translates speech directly from the audio. Captions are optional.
 4. Click **Stop** when you finish. Pausing the player or switching tabs can leave capture running. Kiku can hear all audio in that tab, including ads and autoplay.
@@ -42,6 +42,16 @@ Live previews can increase API usage. They include the current speech and up to 
 Video skips question detection, reply suggestions and meeting history. Your meeting draft stays available when you switch back to **Meeting**. See [troubleshooting](docs/TESTING.md#troubleshooting) if the audio meter stays flat.
 
 <img src="docs/video-access.png" width="320" alt="Video asks for a toolbar click to access the current tab"> <img src="docs/video.png" width="320" alt="Video tab ready with Start translating enabled">
+
+## When speakers switch languages
+
+With **Auto-detect**, you only choose the caption language, **Spanish** or **English**. Your choice stays fixed throughout the session. For example, with Spanish selected, “The deadline is Friday” appears as “La fecha límite es el viernes.” Speech already in Spanish appears once in its original wording.
+
+A small label beside the timestamp identifies the language of each completed caption, such as **JA**, **EN** or **MIX** for a multilingual turn. Short phrases and names can be ambiguous. Turn on **Settings → Conversation → Original** to check the transcript. Suggested replies stay in Japanese with the meaning in your chosen language.
+
+[Check language switching in a short Meet call](docs/TESTING.md#check-language-switching).
+
+<img src="docs/switching.png" width="340" alt="Japanese and English speech in one meeting with Spanish captions and a Japanese suggested reply">
 
 ## Translation speed
 
@@ -58,7 +68,7 @@ Click the gear in the top right, make your changes, and click **Save changes**. 
 | **Default name and aliases** | Separate names with commas. In **Meeting**, override your saved names for a call or click **Use my profile** to restore them. Name changes apply to your next meeting. |
 | **OpenAI API key** | Enter a [key](https://platform.openai.com/api-keys) with access to Responses and, for audio, Realtime. By default Kiku keeps an encrypted copy in Chrome session memory until Chrome restarts or Kiku reloads. |
 | **Remember key on this device** | Optional in either mode. Kiku encrypts the key in this Chrome profile and reuses it after updates and restarts. It never syncs the key to other profiles or devices. |
-| **Conversation** | Both modes show only the Spanish or English translation by default. Enable **Japanese** to show the original text or **Rōmaji** to request readings for new messages. You can enable both. |
+| **Conversation** | Both modes show only the Spanish or English translation by default. Enable **Original** to see the transcript or **Rōmaji** for the Japanese parts of new messages. You can enable both. |
 | **Suggested replies** | In **Meeting**, **Rōmaji + Japanese** shows pronunciation and Japanese script, including kanji, hiragana, and katakana. **Rōmaji only** hides the script. Both show the meaning in your selected language. |
 
 **To keep your key across updates**, stop listening, open **Settings**, check **Remember key on this device** and click **Save changes**. Leave the key field blank if a key is already configured.
@@ -67,7 +77,7 @@ Enable this only in a trusted personal profile. Anyone controlling the unlocked 
 
 The **Rōmaji** line gives the pronunciation of the Japanese reply. If the reading is missing or repeats the meaning, Kiku asks once for a reading of just that Japanese sentence. If it still cannot get a usable reading, the line says **Reading unavailable** and has no copy button.
 
-Conversation and reply settings work independently. You can change them during a meeting. Existing Japanese transcripts and previously generated readings appear immediately when enabled. Kiku skips the reading request for incoming speech by default.
+Conversation and reply settings work independently. You can change them during a meeting. Existing transcripts and previously generated readings appear immediately when enabled. Kiku skips the reading request for incoming speech by default.
 
 <img src="docs/settings.png" width="340" alt="Kiku settings with Remember key on this device and Save meeting history off by default">
 
@@ -76,7 +86,7 @@ Conversation and reply settings work independently. You can change them during a
 In **Settings**, turn on **Save meeting history** and click **Save changes** before starting a Google Meet call. This is off by default. Ask participants for permission before saving their conversation.
 
 - Open **History** to search transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
-- Kiku saves completed translations as they arrive, including the original Japanese, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
+- Kiku saves completed translations as they arrive, including the original transcript, detected languages, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
 - This Chrome profile keeps up to 20 meetings within 5 MiB. Kiku removes entries older than 30 days on the next history check. Very long meetings keep the most recent messages. Contents and default aliases are encrypted locally. Anyone using this unlocked Chrome profile can still read them.
 - Turn saving off to stop future saves. Select **Delete** inside a meeting, or **Clear history** in the list, to remove existing records. Both require confirmation.
 
