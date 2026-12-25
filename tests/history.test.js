@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { meetingTitle, recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings } from '../extension/lib/history.js';
 import { InvalidEnvelopeError, seal, unseal } from '../extension/lib/vault.js';
+import { withProfile } from '../extension/lib/session.js';
 
 // Node 22 lacks Web Locks. Each named queue mirrors the exclusive locks used by the panels.
 if (!navigator.locks) {
@@ -217,6 +218,51 @@ test('incremental saves preserve concurrent meetings, and deletion leaves unrela
   assert.deepEqual(await listMeetings(), [b]);
   await clearMeetings();
   assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+});
+
+test('switching off history waits for the authorized write and prevents later saves', async () => {
+  const data = storage();
+  const otherPanel = await import('../extension/lib/history.js?opt-out');
+  const ready = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const order = [];
+  const { local } = chrome.storage;
+  const original = local.set;
+  local.set = async changes => {
+    if (!changes.profile) {
+      ready.resolve();
+      await resume.promise;
+    }
+    await original(changes);
+    order.push(changes.profile ? 'opt out' : 'write');
+  };
+  const record = meeting();
+  const first = saveMeeting(record);
+  await ready.promise;
+  const optOut = withProfile(() => local.set({ profile: { saveHistory: false } }));
+  const second = otherPanel.saveMeeting({ ...record, turns: [turn, turn] });
+  await new Promise(resolve => setImmediate(resolve));
+  resume.resolve();
+  assert.equal(await first, true);
+  await optOut;
+  assert.equal(await second, false);
+  assert.deepEqual(order, ['write', 'opt out']);
+  assert.equal(data.profile.saveHistory, false);
+  assert.deepEqual(await listMeetings(), [record]);
+});
+
+test('a small backward clock adjustment preserves a recent meeting and its next turn', async t => {
+  storage();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const record = meeting();
+  assert.equal(await saveMeeting(record), true);
+  now -= 2000;
+  assert.deepEqual(await listMeetings(), [record]);
+  const updated = { ...record, turns: [turn, turn] };
+  assert.equal(await saveMeeting(updated), true);
+  now += 2000;
+  assert.deepEqual(await listMeetings(), [updated]);
 });
 
 test('deleting one recording blocks already queued updates without affecting a second panel', async () => {

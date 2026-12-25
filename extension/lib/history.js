@@ -1,11 +1,16 @@
 import { captionReading, replyReading, sourceLanguage } from './interpret.js';
 import { speakerNumber } from './meet-speakers.js';
 import { containsSecret, redactSecrets } from './secrets.js';
+import { withProfile } from './session.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
 const prefix = 'meeting:';
 const maxMeetings = 20;
 const maxAge = 30 * 24 * 60 * 60 * 1000;
+// A small correction to the system clock must not erase the latest call.
+const clockTolerance = 5 * 60 * 1000;
+const recent = (timestamp, now) => Number.isSafeInteger(timestamp) &&
+  timestamp > now - maxAge && timestamp <= now + clockTolerance;
 const maxBytes = 5 * 1024 * 1024;
 const maxMeetingBytes = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -102,8 +107,7 @@ async function readAndPrune() {
   let size = 0;
   for (const [key, entry] of entries) {
     const startedAt = entry?.startedAt;
-    if (!Number.isSafeInteger(startedAt) || startedAt <= now - maxAge || startedAt > now ||
-        keep.length >= maxMeetings || size > maxBytes) {
+    if (!recent(startedAt, now) || keep.length >= maxMeetings || size > maxBytes) {
       remove.push(key);
       continue;
     }
@@ -118,7 +122,8 @@ async function readAndPrune() {
 }
 
 export function listMeetings() {
-  return locked(readAndPrune);
+  // Queue reads behind completed turns that are still waiting for the profile.
+  return withProfile(() => locked(readAndPrune));
 }
 
 // A panel can queue a write before another window's deletion notification
@@ -130,8 +135,10 @@ export function wasDeleted(record, barrier) {
 
 export async function saveMeeting(record) {
   const safe = recordMeeting(record);
-  if (!safe || safe.startedAt <= Date.now() - maxAge || safe.startedAt > Date.now()) return false;
-  return locked(async () => {
+  if (!safe || !recent(safe.startedAt, Date.now())) return false;
+  // Match the lock order used by Clear my data. No previously authorized
+  // write may land after another panel confirms that saving is off.
+  return withProfile(() => locked(async () => {
     const { local, session } = chrome.storage;
     const { historyBarrier } = await session.get('historyBarrier');
     if (wasDeleted(safe, historyBarrier) || (await local.get('profile')).profile?.saveHistory !== true) return false;
@@ -145,7 +152,7 @@ export async function saveMeeting(record) {
     const kept = await readAndPrune();
     lastSavedId = safe.id;
     return kept.some(item => item.id === safe.id);
-  });
+  }));
 }
 
 export function deleteMeeting(id) {
