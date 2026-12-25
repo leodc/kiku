@@ -1,3 +1,4 @@
+import { replyReading } from './interpret.js';
 import { requestTranslation } from './responses.js';
 
 function instructions(target) {
@@ -19,7 +20,7 @@ function format(target) {
   };
 }
 
-function readTranslation(response, target) {
+function readTranslation(response, target, text) {
   const message = Array.isArray(response?.output) && response.output.find(item => item?.type === 'message');
   const part = Array.isArray(message?.content) && message.content.find(item => item?.type === 'output_text');
   if (response?.status !== 'completed' || !part) {
@@ -38,10 +39,10 @@ function readTranslation(response, target) {
   const translation = result.translation.trim();
   if (target !== 'ja') return { translation, reading: '' };
 
-  const reading = typeof result.reading === 'string' ? result.reading.trim() : '';
-  if (!reading || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(reading)) {
-    throw new Error('Kiku couldn’t read the rōmaji. Try translating again.');
-  }
+  // A standalone name or ID can legitimately stay unchanged in both fields.
+  const preserved = translation === text && /^[A-Z][\w.-]*$/.test(text);
+  const reading = replyReading(result.reading, preserved ? '' : text);
+  if (!reading) throw new Error('Kiku couldn’t read the rōmaji. Try translating again.');
   return { translation, reading };
 }
 
@@ -53,5 +54,5 @@ export async function translate({ apiKey, text, target, signal }) {
   const response = await requestTranslation({
     apiKey, input: { text: text.trim() }, instructions: instructions(target), format: format(target), signal,
   });
-  return readTranslation(response, target);
+  return readTranslation(response, target, text.trim());
 }

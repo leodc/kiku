@@ -15,10 +15,10 @@ export function sourceLanguage(value) {
   return /^[a-z]{2}$/.test(code) && languageNames.of(code) ? code : '';
 }
 
-export function captionReading(value, text, code) {
+export function captionReading(value, text, code, translation) {
   if (code && code !== 'ja' && code !== 'mul') return '';
-  if (!japaneseScript.test(text) || !nonempty(value) || value.includes('[redacted]')) return '';
-  return replyReading(value, text);
+  if (!japaneseScript.test(text)) return '';
+  return replyReading(value, translation);
 }
 
 function objectSchema(properties) {
@@ -77,9 +77,10 @@ Answer in the first person in one or two short sentences of polite, spoken busin
 First write the exact Japanese to say in reply.ja. Then transcribe that exact reply.ja into reply.romaji using Hepburn rōmaji with natural spacing, macrons for long vowels and no Japanese characters. Never romanize the question or copy the translation. Finally translate reply.ja into ${language(target)} in reply.${target}.`;
 }
 
-// Old history can also contain a copy of the meaning with accents stripped.
+// Normalize for comparison only. Keep the original spelling of names, IDs and macrons.
 export function replyReading(value, meaning) {
-  if (!nonempty(value)) return '';
+  if (!nonempty(value) || value.includes('[redacted]')) return '';
+  if (/[^\p{Script=Latin}\p{M}\d\p{P}\p{Zs}\r\n\t+=~$]/u.test(value)) return '';
   const fold = text => text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const reading = fold(value);
   if (!/^[a-z0-9]+$/.test(reading) || !/[a-z]/.test(reading)) return '';
@@ -112,7 +113,7 @@ function readTurn(response, text, target, force, hasIdentity, includeReading, vi
   }
 
   const code = sourceLanguage(result.sourceLanguage);
-  const reading = includeReading ? captionReading(result.reading, text, code) : '';
+  const reading = includeReading ? captionReading(result.reading, text, code, result.translation) : '';
 
   // Explicit manual requests can produce a suggestion without triggering an alert.
   const addressed = !video && hasIdentity && result.addressed;

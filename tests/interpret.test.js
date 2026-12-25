@@ -132,9 +132,10 @@ test('omits rōmaji for incoming speech by default while requesting it for repli
   assert.match(body.instructions, /exact reply\.ja into reply\.romaji using Hepburn/);
 });
 
-test('keeps the translation and reply if the reading is missing or contains Japanese characters', async t => {
+test('keeps the translation and reply when a caption reading is invalid or repeats the meaning', async t => {
   const fetch = t.mock.method(globalThis, 'fetch');
-  for (const reading of [undefined, null, '  ', '進捗', 'Chiketto no shinchoku は?', 'チケット']) {
+  for (const reading of [undefined, null, '  ', '進捗', 'Chiketto no shinchoku は?', 'チケット',
+    'COMO va el ticket.', '👍', '[redacted]', 'Mina 👍', '東京です']) {
     fetch.mock.mockImplementationOnce(async () => responseFor({ ...turn, reading }));
     assert.deepEqual(await interpret({ ...request, includeReading: true }), { ...turn, reading: '' });
   }
