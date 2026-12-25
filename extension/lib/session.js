@@ -29,15 +29,24 @@ export function loadDraft(id) {
       await chrome.storage.session.remove(id);
       return {};
     }
-    return cleanDraft(await unseal(saved, id));
+    return { ...cleanDraft(await unseal(saved, id)), epoch: saved.epoch };
   });
 }
 
-export function storeDraft(id, data, generation) {
+export function storeDraft(id, data, generation, expectedEpoch = data?.epoch) {
   const draft = cleanDraft(data);
+  const epoch = data?.epoch;
   return withProfile(async () => {
-    if (generation !== await resetId()) return;
-    await chrome.storage.session.set({ [id]: await seal(draft, id) });
+    const session = chrome.storage.session;
+    const saved = await session.get(['dataReset', id]);
+    // Rotating the epoch at Start prevents late input events from restoring
+    // a previous call's details, even after reopening this window's panel.
+    if (epoch !== undefined && (typeof epoch !== 'string' || !/^[a-f0-9-]{36}$/.test(epoch))) return false;
+    if (generation !== saved.dataReset || (expectedEpoch ?? null) !== (saved[id]?.epoch ?? null)) return false;
+    const payload = await seal(draft, id);
+    if (epoch) payload.epoch = epoch;
+    await session.set({ [id]: payload });
+    return true;
   });
 }
 

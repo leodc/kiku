@@ -11,7 +11,8 @@ chrome.action.onClicked.addListener(tab => {
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('sidepanel.html') ||
       message?.type !== 'storeDraft' || typeof message.id !== 'string' || !/^draft:\d+$/.test(message.id)) return false;
-  storeDraft(message.id, message.draft, message.generation).then(() => respond(true), () => respond(false));
+  storeDraft(message.id, message.draft, message.generation, message.expectedEpoch ?? null)
+    .then(respond, () => respond(false));
   return true;
 });
 

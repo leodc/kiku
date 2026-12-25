@@ -857,3 +857,102 @@ test('a delayed settings refresh leaves unrelated startup errors visible', async
   assert.match(await page.innerText('#alert'), /Meet/);
   assert.ok(await page.isVisible('#alert'));
 });
+
+// Keep the panel, service worker, storage and interpreter real. The tab, audio
+// graph and both OpenAI endpoints are entirely in memory for lifecycle tests.
+async function simulateSession(page) {
+  await page.evaluate(() => {
+    const probe = window.probe = { hints: [], requests: [], room: 'abc-defg-hij' };
+    chrome.tabs.query = async () => [{ id: 42, status: 'complete', url: 'https://meet.google.com/' + probe.room }];
+    chrome.tabCapture.getMediaStreamId = async () => 'offline';
+    chrome.scripting.executeScript = async () => [];
+    navigator.mediaDevices.getUserMedia = async () => ({
+      getTracks: () => [], getAudioTracks: () => [{ addEventListener() {}, readyState: 'live' }],
+    });
+    window.AudioContext = class {
+      state = 'running';
+      currentTime = 0;
+      createMediaStreamSource() { return { context: this, connect() {}, disconnect() {} }; }
+      createAnalyser() { return { getFloatTimeDomainData() {} }; }
+      async close() {}
+    };
+    window.RTCPeerConnection = class {
+      addTrack() {}
+      createDataChannel() { return probe.channel = { close() {}, send() {} }; }
+      async createOffer() { return { sdp: 'offline' }; }
+      async setLocalDescription() {}
+      async setRemoteDescription() { probe.channel.onopen(); }
+      close() {}
+    };
+    window.fetch = async (url, { body }) => {
+      if (url.endsWith('/client_secrets')) {
+        const { session } = JSON.parse(body);
+        probe.hints.push(session.audio.input.transcription.keywords ?? []);
+        return Response.json({ session, value: 'offline-test' });
+      }
+      if (url.endsWith('/calls')) return new Response('offline');
+      const input = JSON.parse(JSON.parse(body).input);
+      probe.requests.push(input);
+      const result = { translation: 'Hello', sourceLanguage: 'ja', addressed: false, reason: '', reply: null };
+      const content = [{ type: 'output_text', text: JSON.stringify(result) }];
+      return Response.json({ status: 'completed', output: [{ type: 'message', content }] });
+    };
+    probe.send = (id, type, fields) => probe.channel.onmessage({
+      data: JSON.stringify({ item_id: String(id), type, ...fields }),
+    });
+    probe.complete = id => {
+      probe.send(id, 'input_audio_buffer.committed');
+      probe.send(id, 'conversation.item.input_audio_transcription.completed', { transcript: 'こんにちは。' });
+    };
+  });
+}
+
+test('a completed startup consumes overrides once and permits explicit reuse after Stop', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#profile-name', 'Default');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.click(meetingToggle);
+  await page.fill('#aliases', 'Mina');
+  await page.fill('#notes', 'Review ABC-123');
+  await simulateSession(page);
+  for (const reuse of [true, false]) {
+    await page.click('#start');
+    await page.waitForSelector('#status[data-state=live]');
+    await page.evaluate(() => window.probe.complete(1));
+    await page.waitForSelector('#turns .translation:not(.pending)');
+    await page.click('#context');
+    assert.equal(await page.innerText('#what'), 'Review ABC-123');
+    await page.click('#details .close');
+    await page.click('#stop');
+    await page.click(reuse ? '#reuse-details' : '#back');
+    assert.equal(await page.inputValue('#aliases'), reuse ? 'Mina' : 'Default');
+    assert.equal(await page.inputValue('#notes'), reuse ? 'Review ABC-123' : '');
+  }
+  await page.waitForFunction(async () => {
+    const { id } = await chrome.windows.getCurrent();
+    const { loadDraft } = await import('./lib/session.js');
+    const draft = await loadDraft('draft:' + id);
+    return draft.epoch && !draft.context && !draft.aliases;
+  });
+  assert.equal(await page.evaluate(async () => {
+    const { id } = await chrome.windows.getCurrent();
+    const { storeDraft } = await import('./lib/session.js');
+    return storeDraft('draft:' + id, { context: 'Delayed note' }, undefined);
+  }), false);
+  await reloadPanel(page);
+  assert.equal(await page.inputValue('#notes'), '');
+  await simulateSession(page);
+  await page.evaluate(() => { window.probe.room = 'xyz-abcd-xyz'; });
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  await page.evaluate(() => window.probe.complete(1));
+  await page.waitForSelector('#turns .translation:not(.pending)');
+  const [hints, request] = await page.evaluate(() => [window.probe.hints[0], window.probe.requests[0]]);
+  assert.deepEqual(hints, ['Default']);
+  assert.deepEqual(request.names, ['Default']);
+  assert.equal(request.context, '');
+  await page.click('#stop');
+  assert.ok(await page.isHidden('#reuse-details'));
+});

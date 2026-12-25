@@ -105,11 +105,28 @@ function saveDraft() {
   }
   meetingDraft.context = notes.value;
   meetingDraft.target = target;
+  persistDraft(meetingDraft.epoch);
+}
+
+function persistDraft(expectedEpoch, consumed = false) {
   if (!draftKey) return;
-  const failed = () => toast('Kiku couldn’t save the draft for this session.');
+  const failed = () => toast(consumed ?
+    'Couldn’t clear the previous draft. Check Meeting details when you reopen Kiku.' :
+    'Kiku couldn’t save the draft for this session.');
   chrome.runtime.sendMessage({
-    type: 'storeDraft', id: draftKey, draft: meetingDraft, generation: settings.generation,
+    type: 'storeDraft', id: draftKey, draft: meetingDraft, expectedEpoch, generation: settings.generation,
   }).then(saved => { if (!saved) failed(); }, failed);
+}
+
+function consumeDraft(session) {
+  const { epoch, aliases: override } = meetingDraft;
+  session.override = override;
+  meetingDraft = { target, epoch: crypto.randomUUID() };
+  notes.value = '';
+  byId('count').textContent = '0';
+  byId('meeting-fields').open = false;
+  showAliases();
+  persistDraft(epoch, true);
 }
 
 // Indicate what will be shared even when the details are folded.
@@ -395,6 +412,8 @@ function finish(reason) {
   translator.reset();
   byId('quick-tools').hidden = true;
   byId('back').hidden = false;
+  byId('reuse-details').hidden = source !== 'meet' ||
+    (current.override === undefined && !current.options.context);
   byId('endMessage').hidden = !reason;
   byId('endMessage').textContent = reason || '';
   for (const action of byId('turns').querySelectorAll('button:not(.has-reply)')) action.hidden = true;
@@ -509,7 +528,7 @@ async function start() {
   provider.disabled = true;
   byId('tools').hidden = byId('setup').hidden = true;
   byId('controls').hidden = byId('meeting').hidden = false;
-  byId('back').hidden = byId('endMessage').hidden = byId('latest').hidden = true;
+  byId('reuse-details').hidden = byId('back').hidden = byId('endMessage').hidden = byId('latest').hidden = true;
   byId('monitor').hidden = false;
   byId('level').value = 0;
   byId('pair').textContent = (local ? spoken.value.toUpperCase() : 'Auto') + ' → ' + target.toUpperCase();
@@ -528,6 +547,7 @@ async function start() {
     else await startOpenAI(session, interrupt);
     if (signal.aborted) return;
     session.started = performance.now();
+    if (!local && !video) consumeDraft(session);
     setState('live', '00:00', local ? 'Stop & clear' : 'Stop', 'stop');
     session.timer = setInterval(() => { status.textContent = elapsed(session.started); }, 1000);
     byId('waiting').querySelector('h2').textContent = 'Waiting for audio';
@@ -648,6 +668,16 @@ async function initialize() {
   byId('dismiss').onclick = () => current?.chat?.dismiss();
   byId('stop').onclick = () => finish();
   byId('back').onclick = () => reset();
+  byId('reuse-details').onclick = () => {
+    if (!current?.started || !current.controller.signal.aborted || local || source !== 'meet') return;
+    meetingDraft.aliases = current.override;
+    notes.value = current.options.context;
+    showAliases();
+    saveDraft();
+    reset();
+    byId('meeting-fields').open = true;
+    notes.focus();
+  };
   byId('latest').onclick = scrollDown;
   feed.onscroll = () => {
     const follow = nearBottom();
