@@ -116,6 +116,22 @@ test('pronunciation and manual replies leave a worker free for arriving captions
   await second;
 });
 
+test('repeated Suggest requests cannot fill all waiting positions for captions', async () => {
+  const { chat, calls, controller } = setup();
+  const turns = [];
+  for (let i = 0; i < 15; i++) {
+    turns.push(chat.add('Turn ' + i));
+    calls[i].resolve(other);
+    await flush();
+  }
+  for (const turn of turns) chat.select(turn);
+  assert.equal(turns.filter(turn => turn.pending).length, 8);
+  assert.match(turns.at(-1).error, /Retry/);
+  for (let i = 0; i < 7; i++) assert.ok(chat.add('New speech ' + i).pending);
+  assert.equal(calls.at(-1).input.text, 'New speech 0');
+  controller.abort();
+});
+
 test('a full queue skips optional recovery without losing the caption or answer', async () => {
   const { chat, calls, recoveries, controller } = setup();
   const turns = Array.from({ length: 15 }, (_, i) => chat.add('Turn ' + i));

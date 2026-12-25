@@ -7,6 +7,8 @@ const abbreviation = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|Dra|e\.g|i\.e)\.$/iu;
 const previewInterval = 900;
 const maxConcurrent = 3;
 const maxWaiting = 12;
+// Reserve half the queue for speech during bursts of optional work.
+const maxExtraBacklog = maxWaiting / 2;
 
 // Keep the transcript in speech order while translations run concurrently.
 // A late completion must never replace a newer question or a manual selection.
@@ -109,7 +111,7 @@ export function conversation({
           await run(task);
           task.resolve();
           if (task.turn.recovering && !signal.aborted) {
-            if (queue.length < maxWaiting) queue.push({ turn: task.turn, reading: true });
+            if (queue.length < maxExtraBacklog) queue.push({ turn: task.turn, reading: true });
             else finishReading(task.turn);
           }
         }
@@ -124,8 +126,7 @@ export function conversation({
   function enqueue(turn, requested = false) {
     if (turn.pending || signal.aborted) return;
     const force = !video && requested && Boolean(turn.translation);
-    // A full queue of optional jobs can still leave the reserved worker idle.
-    if (queue.length >= maxWaiting && (force || active >= maxConcurrent)) {
+    if (queue.length >= (force ? maxExtraBacklog : maxWaiting)) {
       turn.preview = '';
       turn.error = 'Too many translations are waiting. Retry this passage in a moment.';
       onChange(turn);
