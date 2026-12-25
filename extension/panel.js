@@ -1,6 +1,6 @@
 import { protectStorage, loadDraft, resetId, withProfile } from './lib/session.js';
 import { containsSecret, redactSecrets } from './lib/secrets.js';
-import { interpret, interpretPreview } from './lib/interpret.js';
+import { interpret, interpretPreview, recoverReading } from './lib/interpret.js';
 import { meetingTitle } from './lib/history.js';
 import { observeMeetSpeakers } from './lib/meet-speakers.js';
 import { meetingHistory } from './lib/meeting-history.js';
@@ -325,7 +325,7 @@ function renderTurn(turn) {
   else byId('latest').hidden = false;
 }
 
-function appendLine(container, field, value) {
+function appendLine(container, field, value, recovering = false) {
   const [label, lang] = {
     es: ['Spanish', 'es'], en: ['English', 'en'], romaji: ['Rōmaji', 'ja-Latn'], ja: ['Japanese', 'ja'],
   }[field];
@@ -333,7 +333,7 @@ function appendLine(container, field, value) {
   line.dataset.field = field;
   line.querySelector('h3').textContent = label;
   if (field === 'romaji' && !value) {
-    line.querySelector('p').textContent = 'Reading unavailable';
+    line.querySelector('p').textContent = recovering ? 'Checking pronunciation…' : 'Reading unavailable';
     line.querySelector('p').lang = 'en';
     line.querySelector('button').remove();
     container.append(line);
@@ -370,7 +370,7 @@ function selectTurn(turn) {
   if (!turn) return;
   turn.element.classList.add('selected');
   for (const field of [target, 'romaji', 'ja']) {
-    appendLine(byId('reply'), field, turn.reply[field]);
+    appendLine(byId('reply'), field, turn.reply[field], turn.recovering);
   }
   suggestion.scrollTop = 0;
   if (follow) scrollDown();
@@ -471,7 +471,7 @@ async function startOpenAI(session, interrupt) {
   }
   const chat = conversation({
     options, signal, onChange: renderTurn, onSelect: selectTurn,
-    translate: authenticated(interpret), preview: authenticated(interpretPreview),
+    translate: authenticated(interpret), preview: authenticated(interpretPreview), recover: authenticated(recoverReading),
   });
   Object.assign(session, { options, chat });
   archive.begin(source, target);
