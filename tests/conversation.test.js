@@ -91,17 +91,20 @@ test('aborting cancels work and prevents late results from reaching the view', a
   assert.equal(calls.length, 1);
 });
 
-test('requesting a reply preserves the original utterance, timestamp and reading', async () => {
+test('requesting a reply preserves the caption, language, classification and reading', async () => {
   const { chat, calls } = setup();
   const turn = chat.add('いつですか？', '02:15');
-  calls[0].resolve({ ...other, reading: 'Itsu desu ka?' });
+  const caption = { ...other, sourceLanguage: 'ja', reason: '', reading: 'Itsu desu ka?' };
+  calls[0].resolve(caption);
   await Promise.resolve();
   const selected = chat.select(turn);
-  calls[1].resolve({ ...addressed, reading: '' });
+  calls[1].resolve({ ...addressed, sourceLanguage: 'mul', reading: 'Changed', reason: 'Changed' });
   await selected;
   assert.equal(turn.text, 'いつですか？');
   assert.equal(turn.time, '02:15');
-  assert.equal(turn.reading, 'Itsu desu ka?');
+  for (const key of ['translation', 'reading', 'sourceLanguage', 'addressed', 'reason']) {
+    assert.equal(turn[key], caption[key]);
+  }
   assert.deepEqual(turn.reply, addressed.reply);
 });
 

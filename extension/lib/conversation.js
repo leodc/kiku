@@ -43,9 +43,9 @@ export function conversation({
         ...options, text: turn.text, history: turn.history, force, onTranslation, signal,
       });
       if (signal.aborted) return;
-      // Asking for a reply should not discard a previously requested reading.
-      if (turn.reading && !result.reading) result.reading = turn.reading;
-      Object.assign(turn, result);
+      // A suggestion must never reclassify or retranslate a completed turn.
+      if (force) turn.reply = result.reply;
+      else Object.assign(turn, result);
       if (!video && turn.reply && order >= selectedThrough) {
         selectedThrough = order;
         onSelect(turn);

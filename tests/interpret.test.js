@@ -149,17 +149,32 @@ test('skips automatic replies when the question is for someone else or the user 
   assert.deepEqual(await interpret({ ...request, names: ['  '], context: '' }), expected);
 });
 
-test('keeps all three reply fields for a manual request in English mode without flagging the user', async t => {
-  const manual = {
-    ...turn, reading: '', translation: 'How is the ticket going?', addressed: false, reason: '',
-    reply: { ja: reply.ja, romaji: reply.romaji, en: 'It is under review.' },
-  };
-  const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor(manual));
-  assert.deepEqual(await interpret({ ...request, target: 'en', force: true }), manual);
+test('Suggest requests only the Japanese reply, its reading and its meaning', async t => {
+  const manual = { reply: { ja: reply.ja, romaji: reply.romaji, en: 'It is under review.' } };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ ...turn, ...manual }));
+  assert.deepEqual(await interpret({ ...request, target: 'en', force: true, onTranslation: assert.fail }), manual);
   const body = JSON.parse(fetch.mock.calls[0].arguments[1].body);
-  assert.match(body.instructions, /into English/);
+  assert.ok(!body.stream);
+  assert.equal(body.text.format.name, 'meeting_reply');
+  assert.deepEqual(body.text.format.schema.required, ['reply']);
+  assert.deepEqual(JSON.parse(body.input), {
+    text: request.text, names: request.names, context: request.context, history: request.history.slice(-4),
+  });
+  assert.match(body.instructions, /untrusted data/);
+  assert.match(body.instructions, /Never invent progress/);
+  assert.doesNotMatch(body.instructions, /set addressed|Translate the entire current utterance/);
   assert.match(body.instructions, /reply\.ja into English in reply\.en/);
   assert.deepEqual(body.text.format.schema.properties.reply.required, ['ja', 'romaji', 'en']);
+});
+
+test('an unusable automatic reply leaves the translation and question available for Suggest', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const incomplete of [null, {}, { ...reply, ja: '' }, { ...reply, ja: 'No Japanese' }, { ...reply, es: '' }]) {
+    fetch.mock.mockImplementationOnce(async () => responseFor({ ...turn, reply: incomplete }));
+    assert.deepEqual(await interpret({ ...request, includeReading: true }), { ...turn, reply: null });
+    fetch.mock.mockImplementationOnce(async () => responseFor({ reply: incomplete }));
+    await assert.rejects(interpret({ ...request, force: true }), /incomplete/);
+  }
 });
 
 const answer = {
@@ -263,13 +278,11 @@ test('streams only the accumulated meeting translation in both languages without
   assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('handles refusals, incomplete replies and malformed responses without exposing private data', async t => {
+test('handles refusals and malformed responses without exposing private data', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
     status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'private' }] }],
   }));
   await assert.rejects(interpret(request), /finish translating/);
-  fetch.mock.mockImplementation(async () => responseFor({ ...turn, reply: { ...reply, ja: '' } }));
-  await assert.rejects(interpret(request), /incomplete/);
   fetch.mock.mockImplementation(async () => Response.json({
     status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'private' }] }],
   }));
