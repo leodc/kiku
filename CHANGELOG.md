@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
+
+This release includes the processing choices introduced in the 0.10.0 development build and the standalone Kiku Local 0.2.0 source. If you use scheduled updates on macOS, [upgrade the trusted updater](docs/RELEASING.md#upgrade-an-existing-scheduler) for the new optional permission.
 
 - Keep capture tied to the tab and room or video selected at Start. Release audio on stalled transcription or a stalled Mac helper. Start again explicitly after an interruption.
 - Use temporary aliases and notes for one call. Choose **Reuse meeting details in setup** after Stop to bring them back. Failed starts preserve unsent input.
@@ -8,10 +10,10 @@
 - Turn off **Live translation previews** to reduce OpenAI requests in Meeting. Prioritize complete turns during bursts, browse earlier captions in long conversations and announce each final caption once.
 - Save encrypted history in small blocks. Honor opt-out across windows, handle clock changes and require confirmation before clearing all profile data.
 - Swap matching typed language selections and show same-language partials in both Local panels. In OpenAI, copy the Japanese translation if a typed reading is unavailable.
-- **Mac upgrade required for local audio.** Run `npm run local:update` from the original registered checkout and reload Kiku. [Demo builds](docs/LOCAL.md) now use a separate directory.
+- **Mac upgrade required for existing Local users.** Run `npm run local:update` from the updated checkout used for registration and reload Kiku. New users can [install the Mac helper](docs/LOCAL.md#optional-installation-in-regular-chrome) separately. Demo builds use a separate directory.
 - Verify the complete Mac update inventory, recover interrupted replacements and normalize ZIP permissions. Add pre-merge checks and a [language evaluation guide](docs/LANGUAGE-QUALITY.md).
 
-## 0.10.0
+## 0.10.0 (development build)
 
 - Choose **OpenAI · Cloud** or **Local · Mac** for Meeting, Video and typed translation. New panels remember your choice. Existing panels keep their current provider.
 - [Set up the Mac helper](docs/LOCAL.md) for on-device captions and text translation using installed Apple models. Local clears captions on stop and never falls back to OpenAI.

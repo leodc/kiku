@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Kiku Local",
   "description": "Translate tab audio on your Mac with the Kiku Local native host.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtep2thC+JtOMrhsioK1dXEJ2/5CNaKe5/kjJIEGrT7YRKK6ETLQBCDUut8lk0as6SxJscKRJwFAOa0AXfDrz09XBM9AJ2FbtHT9T+5ADZnT2eu6wmccEbOF6TXfinWNhN+XX/5iBvncFtMfIVRBs8eEce4j+9EovXLrQlhzJ6a4AM9ByD4SzLSik+2WirM65oVZcUgU4Axa0W6HN58jKIYBBZYWYp5iRq6+CRf7v1AHY5xkGsZW0R/gmT4zoogyBQSmkEj4KiFQLbEKoo+sW7py6+NVH3ByFcCBaI/Q6GdT3uUwzMTLznzsnWv04jojW2NZ6+PNn6zRomxm7UNC7tQIDAQAB",
