@@ -56,6 +56,8 @@ async function negotiate(peer, apiKey, keywords, signal) {
 
 // Only join distinct audio items. Deltas within an item can split a word.
 export function joinSpeech(prefix, text) {
+  // A buffer can end on the separator in a time, price or quantity.
+  if (/\p{Nd}[,.:]$/u.test(prefix) && /^\p{Nd}/u.test(text)) return prefix + text;
   const space = /[\p{Script=Latin}\p{N}\p{M},.:;)”»]$/u.test(prefix) &&
     /^[\p{Script=Latin}\p{N}¿¡(“«]/u.test(text);
   return prefix + (space ? ' ' : '') + text;

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startTranscription } from '../extension/lib/transcription.js';
+import { joinSpeech, startTranscription } from '../extension/lib/transcription.js';
+
+test('joins split times and numbers without removing ordinary word spacing', () => {
+  assert.equal(joinSpeech('Meet at 10:', '30 AM'), 'Meet at 10:30 AM');
+  assert.equal(joinSpeech('Cost: 1,', '250 pesos'), 'Cost: 1,250 pesos');
+  assert.equal(joinSpeech('Version 2.', '5'), 'Version 2.5');
+  assert.equal(joinSpeech('Total:', '250'), 'Total: 250');
+  assert.equal(joinSpeech('Page 1,', 'please'), 'Page 1, please');
+});
 
 function setup(t) {
   const sent = [], partial = [], final = [], errors = [];
