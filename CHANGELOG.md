@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Keep capture tied to the tab and room or video selected at Start. Release audio on stalled transcription or a stalled Mac helper. Start again explicitly after an interruption.
+- Use temporary aliases and notes for one call. Choose **Reuse meeting details in setup** after Stop to bring them back. Failed starts preserve unsent input.
+- Keep confirmed captions when a reply or pronunciation is unavailable. **Suggest** changes only the reply. Ignore temporary speaker changes when splitting a sentence. Preserve numbers and times across audio buffers.
+- Turn off **Live translation previews** to reduce OpenAI requests in Meeting. Prioritize complete turns during bursts, browse earlier captions in long conversations and announce each final caption once.
+- Save encrypted history in small blocks. Honor opt-out across windows, handle clock changes and require confirmation before clearing all profile data.
+- Swap matching typed language selections and show same-language partials in both Local panels. In OpenAI, copy the Japanese translation if a typed reading is unavailable.
+- **Mac upgrade required for local audio.** Run `npm run local:update` from the original registered checkout and reload Kiku. [Demo builds](docs/LOCAL.md) now use a separate directory.
+- Verify the complete Mac update inventory, recover interrupted replacements and normalize ZIP permissions. Add pre-merge checks and a [language evaluation guide](docs/LANGUAGE-QUALITY.md).
+
 ## 0.10.0
 
 - Choose **OpenAI · Cloud** or **Local · Mac** for Meeting, Video and typed translation. New panels remember your choice. Existing panels keep their current provider.

@@ -97,7 +97,7 @@ Click the gear in the top right, make your changes, and click **Save changes**. 
 
 Enable this only in a trusted personal profile. Anyone controlling the unlocked profile or extension could use or recover the key. Use a [dedicated key with limited permissions](SECURITY.md#protect-your-api-key). Uncheck the option and save to keep the key only for this session. Choose **Remove key → Save changes** to delete it from Kiku immediately.
 
-The **Rōmaji** line gives the pronunciation of the Japanese reply. If the reading is missing or repeats the meaning, Kiku asks once for a reading of just that Japanese sentence. If it still cannot get a usable reading, the line says **Reading unavailable** and has no copy button.
+The **Rōmaji** line gives the pronunciation of the Japanese reply. If the reading is missing or repeats the meaning, Kiku can request a reading of just that Japanese sentence once. If translations are backing up, Kiku skips the retry to prioritize new speech. If it still cannot get a usable reading, the line says **Reading unavailable** and has no copy button.
 
 Conversation and reply settings work independently. You can change them during a meeting. Existing transcripts and previously generated readings appear immediately when enabled. Kiku skips the reading request for incoming speech by default.
 
@@ -110,6 +110,7 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 - In **Meeting** with **OpenAI · Cloud**, click the **History** clock icon in the header to search meeting titles, transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
 - Kiku saves completed translations as they arrive, including the available meeting title, speaker numbers, original transcript, detected languages, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
 - This Chrome profile keeps up to 20 meetings within 5 MiB. Kiku removes entries older than 30 days on the next history check. Very long meetings keep the most recent messages. Contents and default aliases are encrypted locally. Anyone using this unlocked Chrome profile can still read them.
+- If a saved meeting appears to be in the future, check the device clock and reopen **History**. **Clear history** includes any meetings temporarily hidden because of their date.
 - Turn saving off to stop future saves. Select **Delete** inside a meeting, or **Clear history** in the list, to remove existing records. Both require confirmation.
 
 <img src="docs/history.png" width="320" alt="Search saved meetings in this Chrome profile">
@@ -118,7 +119,7 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 
 Click **Translate** in the lower right. You can type during setup or while listening in Meeting or Video. Check the provider beside the language controls before pressing **Enter**.
 
-With **Local · Mac**, type in the language you read to reply in the language you hear. For Japanese audio with Spanish captions, **Translate** opens in **Spanish → Japanese**. Either language can be changed without affecting captions. Japanese output uses Japanese script. Text goes to the same helper as live captions.
+With **Local · Mac**, type in the language you read to reply in the language you hear. For Japanese audio with Spanish captions, **Translate** opens in **Spanish → Japanese**. Either language can be changed without affecting captions. Selecting the other language in the pair swaps the direction. Japanese output uses Japanese script. Text goes to the same helper as live captions.
 
 With **OpenAI · Cloud**, click **Add key** if needed and save it in **Settings**.
 
