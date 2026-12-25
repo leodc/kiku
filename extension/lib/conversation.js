@@ -5,6 +5,8 @@ import { speakerNumber } from './meet-speakers.js';
 const endsSentence = /(?:[。！？!?]|(?<!\.)\.)[」』）”"')’»]*$/u;
 const abbreviation = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|Dra|e\.g|i\.e)\.$/iu;
 const previewInterval = 900;
+const maxConcurrent = 3;
+const maxWaiting = 12;
 
 // Keep the transcript in speech order while translations run concurrently.
 // A late completion must never replace a newer question or a manual selection.
@@ -14,6 +16,8 @@ export function conversation({
   const video = options.source === 'video';
   const history = [];
   const recovering = new Set();
+  const queue = [];
+  let active = 0;
   let sequence = 0;
   let selectedThrough = 0;
   let selected;
@@ -26,7 +30,6 @@ export function conversation({
 
   async function restoreReading(turn) {
     const { reply } = turn;
-    recovering.add(turn);
     let reading;
     try {
       reading = await recover({
@@ -53,28 +56,22 @@ export function conversation({
     onChange(turn);
   }
 
-  async function run(turn, requested = false) {
-    if (turn.pending || signal.aborted) return;
-    const order = ++sequence;
-    if (requested) selectedThrough = order;
-    const force = !video && requested && Boolean(turn.translation);
+  async function run({ turn, order, force, includeReading }) {
     // Stream only the caption. Replies and saved history require a valid final result.
     let streaming = true;
     const onTranslation = force ? undefined : (text, complete) => {
       if (!signal.aborted && streaming) showPreview(turn, text, complete);
     };
-    turn.pending = true;
-    turn.error = '';
-    onChange(turn);
     try {
       const result = await translate({
-        ...options, text: turn.text, history: turn.history, force, onTranslation, signal,
+        ...options, text: turn.text, history: turn.history, includeReading, force, onTranslation, signal,
       });
       if (signal.aborted) return;
       // A suggestion must never reclassify or retranslate a completed turn.
       if (force) turn.reply = result.reply;
       else Object.assign(turn, result);
       turn.recovering = !video && Boolean(turn.reply?.ja && !turn.reply.romaji);
+      if (turn.recovering) recovering.add(turn);
       if (!video && turn.reply && order >= selectedThrough) {
         selectedThrough = order;
         showReply(turn);
@@ -87,13 +84,55 @@ export function conversation({
       turn.pending = false;
       if (!signal.aborted) onChange(turn);
     }
-    if (turn.recovering && !signal.aborted) restoreReading(turn);
+  }
+
+  // Each worker takes the oldest waiting request. Recovery goes to the back
+  // of the queue so already waiting captions never wait for a second request.
+  async function drain() {
+    if (active >= maxConcurrent || signal.aborted) return;
+    active++;
+    if (active === maxConcurrent) draft?.active?.abort();
+    try {
+      while (queue.length && !signal.aborted) {
+        const task = queue.shift();
+        if (task.reading) {
+          await restoreReading(task.turn);
+        } else {
+          await run(task);
+          task.resolve();
+          if (task.turn.recovering && !signal.aborted) queue.push({ turn: task.turn, reading: true });
+        }
+      }
+    } finally {
+      active--;
+      if (draft) refresh(draft);
+    }
+  }
+
+  function enqueue(turn, requested = false) {
+    if (turn.pending || signal.aborted) return;
+    if (queue.length >= maxWaiting) {
+      turn.preview = '';
+      turn.error = 'Too many translations are waiting. Retry this passage in a moment.';
+      onChange(turn);
+      return;
+    }
+    const order = ++sequence;
+    if (requested) selectedThrough = order;
+    const force = !video && requested && Boolean(turn.translation);
+    turn.pending = true;
+    turn.error = '';
+    onChange(turn);
+    return new Promise(resolve => {
+      queue.push({ turn, order, force, includeReading: options.includeReading, resolve });
+      drain();
+    });
   }
 
   function commit(turn) {
     history.push(turn.text);
     if (history.length > (video ? 2 : 4)) history.shift();
-    run(turn);
+    enqueue(turn);
     return turn;
   }
 
@@ -105,6 +144,7 @@ export function conversation({
   // Start the first translation immediately. While it runs, coalesce incoming
   // tokens into one latest snapshot instead of queuing a request for each one.
   async function refresh(item) {
+    if (options.previews === false || active >= maxConcurrent || signal.aborted) return;
     const { turn } = item;
     if (item !== draft || item.active || item.timer || item.lastText === turn.text) return;
     const wait = item.nextAt - Date.now();
@@ -133,8 +173,20 @@ export function conversation({
     } catch {
       // A failed preview is disposable. The full turn still gets its normal retry UI.
     } finally {
-      item.active = null;
+      if (item.active === controller) item.active = null;
       if (draft === item) refresh(item);
+    }
+  }
+
+  function refreshPreviews() {
+    if (!draft || signal.aborted) return;
+    if (options.previews !== false) return refresh(draft);
+    clearTimeout(draft.timer);
+    draft.active?.abort();
+    draft.active = draft.timer = draft.lastText = undefined;
+    if (draft.turn.preview) {
+      draft.turn.preview = '';
+      onChange(draft.turn);
     }
   }
 
@@ -146,6 +198,12 @@ export function conversation({
   }
 
   signal.addEventListener('abort', () => {
+    for (const task of queue) {
+      task.turn.pending = false;
+      task.turn.preview = '';
+      task.resolve?.();
+    }
+    queue.length = 0;
     for (const turn of recovering) turn.recovering = false;
     if (recovering.has(selected)) onSelect(selected);
     recovering.clear();
@@ -217,9 +275,9 @@ export function conversation({
       selectedThrough = ++sequence;
       showReply(turn);
     } else if (!signal.aborted) {
-      return run(turn, true);
+      return enqueue(turn, true);
     }
   }
 
-  return { add, update, closeTurn, select, dismiss };
+  return { add, update, closeTurn, select, dismiss, refreshPreviews };
 }

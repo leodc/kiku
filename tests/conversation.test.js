@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
 import { conversation } from '../extension/lib/conversation.js';
 
 function setup(target = 'en') {
   const calls = [], previews = [], recoveries = [], selections = [], changes = [];
   const controller = new AbortController();
+  const options = { target, context: 'APP-1 is still under review.' };
   const chat = conversation({
-    options: { target, context: 'APP-1 is still under review.' },
+    options,
     signal: controller.signal,
     onChange(turn) { changes.push(turn.text); },
     onSelect(turn) { selections.push(turn?.text ?? null); },
@@ -14,17 +16,118 @@ function setup(target = 'en') {
     recover: input => new Promise((resolve, reject) => recoveries.push({ input, resolve, reject })),
     translate: input => new Promise((resolve, reject) => calls.push({ input, resolve, reject })),
   });
-  return { chat, calls, previews, recoveries, selections, changes, controller };
+  return { chat, calls, previews, recoveries, selections, changes, controller, options };
 }
 const addressed = { translation: 'Question', reply: { es: 'Respuesta' }, addressed: true };
 const other = { translation: 'Comment', reply: null, addressed: false };
 
-test('includes the preceding four original utterances even while they are being translated', () => {
-  const { chat, calls } = setup();
+test('queued captions use their original four preceding turns and reading preference', async () => {
+  const { chat, calls, options } = setup();
+  options.includeReading = false;
   for (const text of ['1', '2', '3', '4', 'ミナさん、', '進捗は？', ' ', '']) chat.add(text);
+  assert.equal(calls.length, 3);
+  options.includeReading = true;
+  for (const call of calls) call.resolve(other);
+  await flush();
   assert.equal(calls.length, 6);
   assert.deepEqual(calls[5].input.history, ['2', '3', '4', 'ミナさん、']);
   assert.equal(calls[5].input.text, '進捗は？');
+  assert.equal(calls[5].input.includeReading, false);
+});
+
+test('bounds live translation requests and lets the user retry each overflowed passage', async () => {
+  const { chat, calls } = setup();
+  const turns = Array.from({ length: 17 }, (_, i) => chat.add('Turn ' + i));
+  assert.equal(calls.length, 3);
+  assert.equal(turns.filter(turn => turn.pending).length, 15);
+  for (const turn of turns.slice(15)) assert.match(turn.error, /Retry/);
+  for (let i = 0; i < 15; i++) {
+    assert.equal(calls.length, Math.min(3 + i, 15));
+    assert.equal(calls[i].input.text, 'Turn ' + i);
+    calls[i].resolve(other);
+    await flush();
+  }
+  const retry = chat.select(turns[15]);
+  assert.equal(calls[15].input.text, 'Turn 15');
+  assert.deepEqual(calls[15].input.history, ['Turn 11', 'Turn 12', 'Turn 13', 'Turn 14']);
+  calls[15].resolve(other);
+  await retry;
+  assert.equal(turns[15].error, '');
+  assert.equal(turns[15].translation, other.translation);
+});
+
+test('abort drops queued work without starting translations or retries', async () => {
+  const { chat, calls, controller } = setup();
+  const first = chat.add('First');
+  calls[0].resolve(other);
+  await flush();
+  const turns = Array.from({ length: 5 }, (_, i) => chat.add('Turn ' + i));
+  const waiting = chat.select(first);
+  controller.abort();
+  for (const call of calls) call.resolve(other);
+  await waiting;
+  await flush();
+  assert.equal(calls.length, 4);
+  assert.ok(turns.every(turn => !turn.pending && !turn.translation));
+});
+
+test('final captions take precedence over previews and queued pronunciation retries', async () => {
+  const { chat, calls, recoveries, previews } = setup();
+  chat.add('First');
+  chat.add('Second');
+  chat.update({ text: 'Draft', final: false });
+  assert.equal(previews.length, 1);
+  chat.add('Third');
+  assert.ok(previews[0].input.signal.aborted);
+  chat.add('Fourth');
+  calls[0].resolve({ ...addressed, reply: { ja: 'はい。', en: 'Yes.', romaji: '' } });
+  await flush();
+  assert.equal(calls[3].input.text, 'Fourth');
+  assert.equal(recoveries.length, 0);
+  calls[3].resolve(other);
+  await flush();
+  assert.equal(recoveries.length, 1);
+  chat.closeTurn();
+});
+
+test('a saturated conversation coalesces draft text until capacity becomes available', async () => {
+  const { chat, calls, previews } = setup();
+  for (const text of ['One', 'Two', 'Three']) chat.add(text);
+  chat.update({ text: 'Mid', final: false });
+  chat.update({ text: 'Middle', final: false });
+  assert.equal(previews.length, 0);
+  calls[0].resolve(other);
+  await flush();
+  assert.equal(previews.length, 1);
+  assert.equal(previews[0].input.text, 'Middle');
+});
+
+test('turning previews off immediately cancels the draft and preserves final interpretation', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { chat, calls, previews, options } = setup();
+  let enabled = false;
+  Object.defineProperty(options, 'previews', { get: () => enabled });
+  const turn = chat.update({ text: '今', final: false });
+  assert.equal(previews.length, 0);
+  enabled = true;
+  chat.refreshPreviews();
+  previews[0].input.onTranslation('Now');
+  assert.equal(turn.preview, 'Now');
+  enabled = false;
+  chat.refreshPreviews();
+  assert.ok(previews[0].input.signal.aborted);
+  previews[0].resolve({ translation: 'Too late' });
+  await Promise.resolve();
+  chat.update({ text: '今日は', final: true });
+  t.mock.timers.tick(1200);
+  assert.equal(previews.length, 1);
+  assert.equal(turn.preview, '');
+  chat.update({ text: '金曜日です。', final: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.text, '今日は金曜日です。');
+  calls[0].resolve(other);
+  await Promise.resolve();
+  assert.equal(turn.translation, other.translation);
 });
 
 test('a slow answer cannot displace a newer one, but remains available to reopen', async () => {
@@ -114,7 +217,7 @@ test('a late pronunciation never reopens a dismissed or superseded suggestion', 
   const first = chat.add('First');
   const second = chat.add('Second');
   for (const call of calls) call.resolve({ ...addressed, reply: { ja: 'はい。', en: 'Yes.', romaji: '' } });
-  await Promise.resolve();
+  await flush();
   assert.ok(first.recovering && second.recovering);
   recoveries[0].resolve('Hai.');
   await Promise.resolve();

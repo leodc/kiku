@@ -487,7 +487,13 @@ test('Suggest preserves a saved caption and Stop cancels only the unfinished pro
   await panel(startMeeting, { source: 'meet', notes, answer: caption });
   const manual = await panel(async (until, { caption, reply }) => {
     const probe = window.liveProbe;
+    document.getElementById('settings').click();
+    document.getElementById('previews').click();
+    document.getElementById('save-settings').click();
+    await until(() => !document.getElementById('settings-dialog').open, 'disable translation previews');
     probe.send('a', 'input_audio_buffer.committed');
+    probe.send('a', 'conversation.item.input_audio_transcription.delta', { delta: '質問' });
+    await until(() => document.querySelector('#turns .original')?.textContent === '質問', 'the draft transcript');
     probe.send('a', 'conversation.item.input_audio_transcription.completed', { transcript: '質問はありますか？' });
     await until(() => document.querySelector('#turns .translation')?.textContent === caption.translation,
       'the confirmed caption');
@@ -497,6 +503,7 @@ test('Suggest preserves a saved caption and Stop cancels only the unfinished pro
     card.querySelector('button').click();
     await until(() => probe.recovery, 'reading recovery');
     return {
+      previewRequested: Boolean(probe.preview),
       flagged: card.querySelector('.tag').checkVisibility(),
       language: card.querySelector('.source-language').innerText,
       translation: card.querySelector('.translation').innerText,
@@ -505,7 +512,8 @@ test('Suggest preserves a saved caption and Stop cancels only the unfinished pro
     };
   }, { caption, reply });
   assert.deepEqual(manual, {
-    flagged: false, language: 'JA', translation: caption.translation, suggestion: reply.ja, recovery: { ja: reply.ja },
+    previewRequested: false, flagged: false, language: 'JA', translation: caption.translation,
+    suggestion: reply.ja, recovery: { ja: reply.ja },
   });
   await panel(stopMeeting);
   const saved = await panel(async () => {
