@@ -29,6 +29,10 @@ Use desktop Chrome 116 or later in a regular window. For OpenAI, use a dedicated
 3. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. See [Chrome’s installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
 4. Pin Kiku to the toolbar. In the lower left of setup, click **Mac helper** for [local installation instructions](docs/LOCAL.md#optional-installation-in-regular-chrome) or the OpenAI key status to enter your key in [Settings](#settings). The shortcut follows your **Processing** choice.
 
+**Already using Local on Mac?** This build requires a helper that confirms audio processing. From the source checkout used for installation, run `npm run local:update` and reload Kiku in Chrome. See the [Mac guide](docs/LOCAL.md) for setup and troubleshooting.
+
+<img src="docs/local.png" width="320" alt="Local processing on a Mac with Japanese speech and Spanish captions selected">
+
 ## Your first meeting
 
 These steps cover **OpenAI · Cloud**. For local meetings and videos, [choose a spoken language and start the Mac helper](docs/LOCAL.md#optional-installation-in-regular-chrome).
@@ -37,15 +41,15 @@ These steps cover **OpenAI · Cloud**. For local meetings and videos, [choose a 
 2. Select **Meeting** and choose **Spanish** or **English**. Expand **Meeting details** to review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
 3. Look for a cursor beside the first translated words. Kiku updates the same card as the speaker continues or corrects a detail. A sentence ending, sustained pause or change of speaker can start a new card. Only completed turns enter saved history.
 4. When someone asks you a question, look for **For you?** and a suggested reply based on your notes. You decide what to say.
-5. Click **Stop** when you finish. You can review the conversation until you click **Back to setup** or close the panel. Closing the panel also stops capture.
+5. Click **Stop** when you finish. Review the conversation until you click **Back to setup** or close the panel. Use **Show earlier captions** and **Jump to latest** in longer calls. Closing the panel also stops capture.
 
 **Speaker 1**, **Speaker 2** and the other colored labels follow the speaking indicators visible in Meet. The label beside the audio meter shows who appears to be speaking now. Each caption keeps the label from its audio, even if another person starts speaking before the translation arrives. A useful Meet tab title replaces **Conversation**.
 
 Numbers start over each time you start listening. Moving a tile preserves its number. Reconnecting with a new Meet participant ID can give someone another number. If speakers overlap or the signal is unclear, a caption can have no label or an incorrect one. Try opening Meet’s **People** panel if labels are missing. [Check speaker labels in a short call](docs/TESTING.md#check-meet-speaker-labels).
 
-Live previews can increase API usage. They include the current speech and up to four earlier turns. Kiku adds your aliases and notes for the final interpretation. See [how to check corrections and replies](docs/TESTING.md#check-meeting-replies).
+Live previews include the current speech and up to four earlier turns. Kiku adds your aliases and notes for the final interpretation. To reduce API requests, turn off **Settings → Live translation previews**. Kiku will wait until a turn ends to start translating. See [how to check corrections and replies](docs/TESTING.md#check-meeting-replies).
 
-<img src="docs/setup.png" width="320" alt="Google Meet setup with Meeting details collapsed and Start listening below"> <img src="docs/meeting.png" width="320" alt="A saved meeting with a suggested reply in Spanish, rōmaji and Japanese">
+<img src="docs/setup.png" width="320" alt="OpenAI Meeting setup with History in the header and Meeting details collapsed"> <img src="docs/meeting.png" width="320" alt="A live meeting with a suggested reply in Spanish, rōmaji and Japanese">
 
 ## Watch a video
 
@@ -66,13 +70,15 @@ A small label beside the timestamp identifies the language of each completed cap
 
 [Check language switching in a short Meet call](docs/TESTING.md#check-language-switching).
 
-<img src="docs/switching.png" width="340" alt="Three numbered speakers switching between Japanese and English, with Spanish captions and a Japanese suggested reply">
+<img src="docs/switching.png" width="340" alt="Three numbered speakers with Japanese, English and mixed speech translated into Spanish">
 
 ## Translation speed
 
 Kiku starts showing translated words as they arrive. A small cursor marks a caption in progress. Meeting can show the translation while a suggested reply is still being generated. Only completed translations can enter meeting history.
 
 During uninterrupted speech, Kiku sends segments for translation after about 4 seconds in Meeting or 3 seconds in Video. A pause can trigger translation sooner. These are local thresholds. The network and OpenAI processing add time. Shorter segments can mean more API requests. See [how to compare delays](docs/TESTING.md#check-live-translation-in-video).
+
+If too many translations are waiting, use **Retry** on the affected caption once the queue clears. If audio processing stalls, Kiku stops listening and shows an error. Check the selected tab and start again when ready.
 
 ## Settings
 
@@ -84,6 +90,7 @@ Click the gear in the top right, make your changes, and click **Save changes**. 
 | **OpenAI API key** | Enter a [key](https://platform.openai.com/api-keys) with access to Responses and, for audio, Realtime. By default Kiku keeps an encrypted copy in Chrome session memory until Chrome restarts or Kiku reloads. |
 | **Remember key on this device** | Optional in either mode. Kiku encrypts the key in this Chrome profile and reuses it after updates and restarts. It never syncs the key to other profiles or devices. |
 | **Conversation** | Both modes show only the Spanish or English translation by default. Enable **Original** to see the transcript or **Rōmaji** for the Japanese parts of new messages. You can enable both. |
+| **Live translation previews** | On by default in OpenAI Meeting. Turn off to skip translation requests for unfinished speech. The final translation still streams as it arrives. |
 | **Suggested replies** | In **Meeting**, **Rōmaji + Japanese** shows pronunciation and Japanese script, including kanji, hiragana, and katakana. **Rōmaji only** hides the script. Both show the meaning in your selected language. |
 
 **To keep your key across updates**, stop listening, open **Settings**, check **Remember key on this device** and click **Save changes**. Leave the key field blank if a key is already configured.
@@ -115,7 +122,7 @@ With **Local · Mac**, type in the language you read to reply in the language yo
 
 With **OpenAI · Cloud**, click **Add key** if needed and save it in **Settings**.
 
-1. Type a phrase in Spanish or English. **Rōmaji** is the default. Kiku translates the phrase into Japanese and shows only the pronunciation. To translate Japanese text, select **Spanish** or **English** instead.
+1. Type a phrase in Spanish or English. **Rōmaji** is the default. Kiku shows the pronunciation of the Japanese translation. If the reading is unavailable, you can copy the Japanese text instead. To translate Japanese text, select **Spanish** or **English**.
 2. Press **Enter** or click the arrow to translate. Use **Shift+Enter** for a new line. You can enter up to 2,000 characters.
 3. Click the copy icon beside the result. Press **Escape** or click **×** to clear the text and close the input. It reopens in **Rōmaji**.
 
@@ -129,9 +136,9 @@ Each submission sends only your typed text and translation direction to the paid
 
 In **Your name and aliases**, include the names people use to address you. In **Meeting context**, describe your responsibilities, progress and any blockers. Distinguish confirmed dates and decisions from open questions. Only include details you can share with OpenAI.
 
-Click **Context** while listening to review the names and notes you used to start the session.
+Unsent details survive a failed start, switching modes and reopening the panel in the same window. Once listening starts, Kiku clears temporary aliases and notes from setup. Click **Context** while listening to review them. After **Stop**, choose **Reuse meeting details in setup** to reconnect with the same details. **Back to setup** keeps your profile defaults for the next call.
 
-Kiku looks for your aliases, responsibilities, and clues in up to four previous turns. It does not identify faces, eye contact, or individual voices. Noise, overlapping speech, or a passing mention of your name can lead to mistakes. Click **Suggest** if Kiku misses a question. Verify names, numbers, dates, and commitments before speaking.
+Kiku looks for your aliases, responsibilities, and clues in up to four previous turns. It does not identify faces, eye contact, or individual voices. Noise, overlapping speech, or a passing mention of your name can lead to mistakes. Click **Suggest** to request a reply without changing the caption or the **For you?** label. Verify names, numbers, dates, and commitments before speaking.
 
 ## Install and update on two profiles
 
@@ -149,7 +156,7 @@ Kiku looks for your aliases, responsibilities, and clues in up to four previous 
 
 Kiku captures audio from the authorized tab only. It never activates your microphone or camera. With **OpenAI · Cloud**, Meeting and Video send audio and transcripts to OpenAI. Only Meeting includes aliases and notes and reads Meet speaking indicators. Titles and speaker labels stay local.
 
-With **Local · Mac**, Kiku sends no audio or text to OpenAI. The combined extension retains OpenAI host permission. Switching providers keeps your existing settings, drafts, saved meetings and key in the profile. **? → Clear my data** stops sessions and removes this data and your processing preference across all Kiku windows in the profile.
+With **Local · Mac**, Kiku sends no audio or text to OpenAI. The combined extension retains OpenAI host permission. Switching providers keeps your existing settings, meeting drafts, saved meetings and key in the profile. Confirming **? → Clear my data** stops sessions and removes this data and your processing preference across all Kiku windows in the profile.
 
 Read [Security and privacy](SECURITY.md) and check [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) before using live features.
 
