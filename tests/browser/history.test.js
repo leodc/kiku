@@ -155,6 +155,61 @@ test('a late history read cannot repopulate the dialog after another panel clear
   assert.deepEqual(await savedIds(other), []);
 });
 
+test('another panel waits for an in-flight save and renewed consent only applies to new meetings', async t => {
+  const page = await temporaryProfile(t)({ saveHistory: true });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
+  await other.click('#settings');
+  await other.uncheck('#save-history');
+  await page.evaluate(async () => {
+    const { meetingHistory } = await import('./lib/meeting-history.js');
+    const { local } = chrome.storage;
+    const set = local.set.bind(local);
+    local.set = async changes => {
+      local.set = set;
+      await new Promise(resolve => { window.resumeSave = resolve; });
+      await set(changes);
+    };
+    const { profile } = await local.get('profile');
+    // Do not mount the observer. Simulate a panel with delayed notifications.
+    window.previous = meetingHistory({ settings: profile });
+    previous.begin('meet', 'en');
+    previous.track({ text: '挨拶', translation: 'Greeting' });
+  });
+  await page.waitForFunction(() => Boolean(window.resumeSave));
+  await other.click('#save-settings');
+  await other.waitForFunction(async () =>
+    (await navigator.locks.query()).pending.some(lock => lock.name === 'kiku-profile'));
+  assert.ok(await other.isVisible('#settings-dialog'));
+  await page.evaluate(() => window.resumeSave());
+  await other.waitForSelector('#settings-dialog', { state: 'hidden' });
+  assert.equal((await savedIds(page)).length, 1);
+  await other.click('#settings');
+  await other.check('#save-history');
+  await saveSettings(other);
+  const saved = await page.evaluate(async () => {
+    const { meetingHistory } = await import('./lib/meeting-history.js');
+    const { listMeetings } = await import('./lib/history.js');
+    const { profile } = await chrome.storage.local.get('profile');
+    previous.track({ text: '遅延', translation: 'Late' });
+    window.currentArchive = meetingHistory({ settings: profile });
+    currentArchive.begin('meet', 'en');
+    currentArchive.track({ text: '新規', translation: 'New' });
+    return (await listMeetings()).map(item => item.turns.map(turn => turn.translation));
+  });
+  assert.deepEqual(saved, [['New'], ['Greeting']]);
+  await other.click('#settings');
+  await other.check('#show-japanese');
+  await saveSettings(other);
+  const after = await page.evaluate(async () => {
+    const { listMeetings } = await import('./lib/history.js');
+    currentArchive.track({ text: '次', translation: 'Next' });
+    return (await listMeetings())[0].turns.map(turn => turn.translation);
+  });
+  assert.deepEqual(after, ['New', 'Next']);
+});
+
 test('a key saved in Video authenticates a typed translation after restarting Chromium', async t => {
   const openPanel = temporaryProfile(t);
   const page = await openPanel();

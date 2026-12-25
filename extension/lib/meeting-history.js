@@ -204,6 +204,10 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
         recording = undefined;
       }
       if (area !== 'local') return;
+      if (recording && changes.profile) {
+        const profile = changes.profile.newValue;
+        if (!profile?.saveHistory || profile.historyConsent !== recording.historyConsent) recording = undefined;
+      }
       // Deleting a meeting in another window must also stop further saves here.
       if (recording && changes['meeting:' + recording.id]?.oldValue &&
           !changes['meeting:' + recording.id].newValue) recording = undefined;
@@ -217,7 +221,7 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
 
   function begin(source, target) {
     recording = settings.saveHistory && source === 'meet'
-      ? meetingWriter(target, () => toast('Couldn’t save meeting history.'))
+      ? meetingWriter(target, () => toast('Couldn’t save meeting history.'), settings.historyConsent)
       : undefined;
   }
 

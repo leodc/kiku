@@ -198,8 +198,12 @@ function write(record, prepare) {
   return withProfile(() => locked(async () => {
     const { local, session } = chrome.storage;
     const { historyBarrier } = await session.get('historyBarrier');
-    if (!unexpired(record.startedAt, Date.now()) || wasDeleted(record, historyBarrier) ||
-        (await local.get('profile')).profile?.saveHistory !== true) return false;
+    if (!unexpired(record.startedAt, Date.now()) || wasDeleted(record, historyBarrier)) return false;
+    const { profile } = await local.get('profile');
+    // A quick off/on cycle may finish before a different panel sees either
+    // notification. Its old call must never use the renewed consent.
+    if (profile?.saveHistory !== true ||
+        (Object.hasOwn(record, 'historyConsent') && record.historyConsent !== profile.historyConsent)) return false;
     const { id, startedAt } = record;
     const key = prefix + id;
     const { index, changes, removed, committed } = await prepare();
@@ -222,7 +226,7 @@ function write(record, prepare) {
 
 // Assign positions on first sight so a late translation or requested reply
 // updates its original part. Keep only sanitized snapshots, never live cards.
-export function meetingWriter(target, onError) {
+export function meetingWriter(target, onError, historyConsent) {
   if (!['en', 'es'].includes(target)) return;
   const id = crypto.randomUUID();
   const startedAt = Date.now();
@@ -232,7 +236,7 @@ export function meetingWriter(target, onError) {
   const obsolete = new Set();
   let next = 0, first = 0, size = 0, queued;
   // Fail closed if the initial session read fails.
-  const record = { id, startedAt, setTitle, track, generation: Symbol() };
+  const record = { id, startedAt, setTitle, track, historyConsent, generation: Symbol() };
   // Use a session generation for live calls so clock corrections on either
   // side of Clear history cannot revive a call or block the following one.
   locked(async () => {

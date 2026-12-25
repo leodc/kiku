@@ -63,8 +63,12 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
       previews: saved.previews !== false,
       saveHistory: saved.saveHistory === true,
     };
+    if (next.saveHistory && typeof saved.historyConsent === 'string' && /^[a-f0-9-]{36}$/.test(saved.historyConsent)) {
+      next.historyConsent = saved.historyConsent;
+    }
     // Migrate old profiles, allowing only known preferences and sanitized names.
-    if (!saved.id || (raw && typeof saved.aliases === 'string') || next.aliases !== (raw || '')) {
+    if (!saved.id || (raw && typeof saved.aliases === 'string') || next.aliases !== (raw || '') ||
+        saved.historyConsent !== next.historyConsent) {
       return persist(next);
     }
     updateProfile(next, saved.id);
@@ -145,6 +149,10 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
       previews: video ? profile.previews : byId('previews').checked,
       saveHistory: video || isListening() ? profile.saveHistory : byId('save-history').checked,
     };
+    // Only a fresh opt-in authorizes a new generation of recordings. Keep
+    // earlier profiles without a generation valid until saving is switched off.
+    if (next.saveHistory && !profile.saveHistory) next.historyConsent = crypto.randomUUID();
+    else if (next.saveHistory && profile.historyConsent) next.historyConsent = profile.historyConsent;
     // Snapshot the intent before waiting for a lock or reading encrypted data.
     const edit = {
       expected: editingRevision, replacement: key.value.trim(),
@@ -277,6 +285,7 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
     get generation() { return generation; },
     get aliases() { return profile.aliases; },
     get saveHistory() { return profile.saveHistory === true; },
+    get historyConsent() { return profile.historyConsent; },
     get showJapanese() { return profile.showJapanese; },
     get romajiOnly() { return profile.romajiOnly; },
     get showRomaji() { return profile.showRomaji; },

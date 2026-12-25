@@ -254,6 +254,30 @@ test('switching off history waits for the authorized write and prevents later sa
   assert.deepEqual(await listMeetings(), [record]);
 });
 
+test('renewed consent never restores queued or late writes from an earlier live meeting', async () => {
+  const data = storage();
+  const original = meetingWriter('en', assert.fail);
+  original.track({ ...turn });
+  const [before] = await listMeetings();
+  const token = crypto.randomUUID();
+  const switchSaving = withProfile(async () => {
+    await chrome.storage.local.set({ profile: { saveHistory: false } });
+    await chrome.storage.local.set({ profile: { saveHistory: true, historyConsent: token } });
+  });
+  original.track({ ...turn });
+  await switchSaving;
+  original.setTitle('Late title');
+  assert.deepEqual(await listMeetings(), [before]);
+  const current = meetingWriter('en', assert.fail, token);
+  current.track({ ...turn });
+  assert.equal((await listMeetings()).length, 2);
+  data.profile.historyConsent = crypto.randomUUID();
+  current.track({ ...turn });
+  const saved = (await listMeetings()).find(item => item.id === current.id);
+  assert.equal(saved.turns.length, 1);
+  assert.ok(!JSON.stringify(saved).includes(token));
+});
+
 test('a small backward clock adjustment preserves a recent meeting and its next turn', async t => {
   storage();
   let now = Date.now();
