@@ -179,9 +179,10 @@ test('encrypted history keeps validated source languages and filters non-Japanes
     { sourceLanguage: 'mul', text: 'Yes, 大丈夫です。', translation: 'Sí, estoy bien.', reading: 'Daijōbu desu.' },
     { sourceLanguage: 'sk-synthetic-key-for-history', text: 'Thanks.', translation: 'Gracias.' },
     turn,
+    { ...turn, sourceLanguage: 'ja', translation: '¿Cómo estás?', reading: 'Como estas.' },
   ] });
-  assert.deepEqual(record.turns.map(item => item.sourceLanguage), ['ja', 'en', 'mul', undefined, undefined]);
-  assert.deepEqual(record.turns.map(item => item.reading), [turn.reading, '', 'Daijōbu desu.', '', turn.reading]);
+  assert.deepEqual(record.turns.map(item => item.sourceLanguage), ['ja', 'en', 'mul', undefined, undefined, 'ja']);
+  assert.deepEqual(record.turns.map(item => item.reading), [turn.reading, '', 'Daijōbu desu.', '', turn.reading, '']);
   assert.equal(Object.hasOwn(record.turns[3], 'sourceLanguage'), false);
   assert.equal(Object.hasOwn(record.turns[4], 'sourceLanguage'), false);
   assert.equal(await saveMeeting(record), true);

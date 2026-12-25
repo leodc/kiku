@@ -51,7 +51,8 @@ function snapshot(turn) {
     time: typeof turn.time === 'string' && /^\d+:[0-5]\d$/.test(turn.time) ? turn.time : '',
     ...(speakerNumber(turn.speaker) && { speaker: turn.speaker }),
     ...(source && { sourceLanguage: source }),
-    text, translation, reading: captionReading(clean(turn.reading), text, source), addressed: turn.addressed === true,
+    text, translation, reading: captionReading(clean(turn.reading), text, source, translation),
+    addressed: turn.addressed === true,
     reply: ja && meaning ? { [language]: meaning, ja, romaji } : null,
   };
 }
