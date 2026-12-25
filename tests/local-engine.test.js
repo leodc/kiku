@@ -51,9 +51,9 @@ test('waits for local readiness, taps only the supplied stream and stops forward
   const pending = f.start({ notes: 'ignored' });
   const [port] = f.ports;
   assert.equal(port.host, 'com.kiku.local');
-  assert.deepEqual(port.sent, [{ type: 'start', input: 'ja', target: 'es' }]);
+  assert.deepEqual(port.sent, [{ type: 'start', audioProtocol: 'ack-v1', input: 'ja', target: 'es' }]);
   assert.equal(f.context.audioWorklet.addModule.mock.callCount(), 0);
-  port.receive({ type: 'ready' });
+  port.receive({ type: 'ready', audioProtocol: 'ack-v1' });
   const attach = await pending;
   const stream = {};
   await attach(stream, f.context);
@@ -91,7 +91,7 @@ test('isolates a one-shot translation from a live port and disconnects only the 
   assert.equal(await translated, 'こんにちは');
   assert.equal(typed.disconnect.mock.callCount(), 1);
   assert.equal(live.disconnect.mock.callCount(), 0);
-  live.receive({ type: 'ready' });
+  live.receive({ type: 'ready', audioProtocol: 'ack-v1' });
   await listening;
 });
 
@@ -127,15 +127,99 @@ test('cancels a stalled handshake and ignores a late response', async t => {
   const timer = t.mock.method(globalThis, 'setTimeout', () => 0);
   const pending = f.start();
   timer.mock.calls[0].arguments[0]();
-  f.ports[0].receive({ type: 'ready' });
+  f.ports[0].receive({ type: 'ready', audioProtocol: 'ack-v1' });
   await assert.rejects(pending, /too long/);
   assert.equal(f.ports[0].disconnect.mock.callCount(), 1);
+});
+
+test('requires a matching audio protocol before capture', async t => {
+  const f = setup(t);
+  for (const audioProtocol of [undefined, 'unknown']) {
+    const pending = f.start();
+    const port = f.ports.at(-1);
+    port.receive({ type: 'ready', audioProtocol });
+    await assert.rejects(pending, /rebuild the Mac helper/);
+    assert.equal(port.disconnect.mock.callCount(), 1);
+  }
+  assert.equal(f.context.audioWorklet.addModule.mock.callCount(), 0);
+});
+
+async function audioSession(t) {
+  const f = setup(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = f.start();
+  const [port] = f.ports;
+  port.receive({ type: 'ready', audioProtocol: 'ack-v1' });
+  const attach = await pending;
+  await attach({}, f.context);
+  const forward = f.node.port.onmessage;
+  const send = () => forward({ data: new ArrayBuffer(3200) });
+  const ack = frame => port.receive({ type: 'ack', frame: String(frame) });
+  return { ...f, send, ack, port };
+}
+
+test('uninterrupted silence and idle audio need no captions to stay connected', async t => {
+  const { send, ack, port, errors } = await audioSession(t);
+  for (let frame = 1; frame <= 360; frame++) {
+    send();
+    t.mock.timers.tick(100);
+    ack(frame);
+  }
+  t.mock.timers.tick(60_000);
+  assert.equal(port.sent.length, 361);
+  assert.equal(port.disconnect.mock.callCount(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('bounds unconsumed audio and closes once even if more worklet frames arrive', async t => {
+  const { send, ack, port, errors, node } = await audioSession(t);
+  for (let i = 0; i < 24; i++) send();
+  ack(1);
+  send();
+  assert.equal(errors.length, 0);
+  send();
+  send();
+  ack(2);
+  t.mock.timers.tick(5_000);
+  assert.equal(port.sent.length, 26); // Start and 25 audio frames, one consumed.
+  assert.equal(port.disconnect.mock.callCount(), 1);
+  assert.equal(node.port.close.mock.callCount(), 1);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /keep up/);
+});
+
+test('only confirmed consumption extends the deadline for outstanding frames', async t => {
+  const { send, ack, port, errors } = await audioSession(t);
+  send();
+  send();
+  t.mock.timers.tick(2_500);
+  ack(1);
+  t.mock.timers.tick(2_500);
+  send();
+  port.receive({ type: 'partial', text: '待って' });
+  assert.deepEqual(errors, []);
+  t.mock.timers.tick(500);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /keep up/);
+  assert.equal(port.disconnect.mock.callCount(), 1);
+});
+
+test('rejects duplicate, skipped and unsolicited acknowledgements', async t => {
+  for (const [frames, replies] of [[1, [1, 1]], [2, [2]], [0, [1]], [1, ['01']]]) {
+    await t.test(JSON.stringify({ frames, replies }), async t => {
+      const { send, ack, errors } = await audioSession(t);
+      for (let i = 0; i < frames; i++) send();
+      replies.forEach(ack);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /communicate/);
+    });
+  }
 });
 
 test('cancelling while the worklet loads never connects a source', async t => {
   const f = setup(t);
   const pending = f.start();
-  f.ports[0].receive({ type: 'ready' });
+  f.ports[0].receive({ type: 'ready', audioProtocol: 'ack-v1' });
   const attach = await pending;
   const loading = attach({}, f.context);
   f.controller.abort();
@@ -154,7 +238,7 @@ for (const [name, interrupt] of [
     const f = setup(t);
     const pending = f.start();
     const [port] = f.ports;
-    port.receive({ type: 'ready' });
+    port.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     const attach = await pending;
     await attach({}, f.context);
     interrupt(f, port);

@@ -21,6 +21,8 @@ private actor Captions {
 
 @main
 enum Kiku {
+    private static let audioProtocol = "ack-v1"
+
     static func main() async {
         var messages = Messaging.read().makeAsyncIterator()
         let languages = ["ja", "en", "es"]
@@ -37,10 +39,14 @@ enum Kiku {
             let session = await translator(from: source, to: target)
             await finish(text, using: session)
         case "start":
-            guard job.count == 3, source != "es", target != "ja" else { Messaging.fail(.protocol) }
+            // An older panel cannot parse acknowledgements. Enable them only
+            // for a matching protocol requested during the preflight.
+            let acknowledge = job["audioProtocol"] == audioProtocol
+            guard job.count == (acknowledge ? 4 : 3), source != "es", target != "ja"
+            else { Messaging.fail(.protocol) }
             let session = await translator(from: source, to: target)
             do {
-                try await listen(source: source, session: session, messages: &messages)
+                try await listen(source: source, session: session, acknowledge: acknowledge, messages: &messages)
             } catch {
                 Messaging.fail(.speech)
             }
@@ -74,7 +80,7 @@ enum Kiku {
         Messaging.send(["type": "final", "text": text, "translation": translation])
     }
 
-    private static func listen(source: String, session: sending TranslationSession?,
+    private static func listen(source: String, session: sending TranslationSession?, acknowledge: Bool,
                                messages: inout AsyncStream<Message>.Iterator) async throws {
         let requested = Locale(identifier: source == "ja" ? "ja-JP" : "en-US")
         guard SpeechTranscriber.isAvailable,
@@ -89,7 +95,9 @@ enum Kiku {
         try await analyzer.prepareToAnalyze(in: format)
 
         // Bound both sides of the analyzer. Never skip audio or a final transcript on overload.
-        let (audio, input) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingOldest(24))
+        var input = SpeechInput<AnalyzerInput> { frame in
+            if acknowledge { Messaging.send(["type": "ack", "frame": String(frame)]) }
+        }
         let captions = Captions()
         let (updates, notify) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         Task {
@@ -117,13 +125,13 @@ enum Kiku {
             }
         }
 
-        try await analyzer.start(inputSequence: audio)
+        try await analyzer.start(inputSequence: input.audio)
         // Finalization may wait for more audio, so never block the task feeding the analyzer.
         let (pauses, pause) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         Task {
             for await _ in pauses { try? await analyzer.finalize(through: nil) }
         }
-        Messaging.send(["type": "ready"])
+        Messaging.send(acknowledge ? ["type": "ready", "audioProtocol": audioProtocol] : ["type": "ready"])
         var remainingQuietFrames = 0
         while let message = await messages.next() {
             if message == ["type": "end"] { break }
@@ -138,7 +146,7 @@ enum Kiku {
             // Ask Speech to settle a phrase after 800 ms below roughly -60 dBFS.
             // For continuous speech or background noise, let Speech decide the boundaries.
             let audible = UnsafeBufferPointer(start: samples, count: Int(frames)).contains { $0.magnitude > 32 }
-            guard case .enqueued = input.yield(AnalyzerInput(buffer: buffer)) else { Messaging.fail(.overload) }
+            guard input.append(AnalyzerInput(buffer: buffer)) else { Messaging.fail(.overload) }
             if audible {
                 remainingQuietFrames = 12_800
             } else if remainingQuietFrames > 0 {

@@ -43,13 +43,15 @@ async function providerPanel(t, url) {
     chrome.runtime.connectNative = name => {
       probe.connections++;
       if (!probe.granted || name !== 'com.kiku.local') throw new Error('Unexpected native connection');
+      let receive, frame = 0;
       return {
-        onMessage: { addListener: callback => { probe.receive = callback; } },
+        onMessage: { addListener: callback => { probe.receive = receive = callback; } },
         onDisconnect: { addListener: callback => { probe.fail = callback; } },
         disconnect() { probe.closed++; },
         postMessage(message) {
           if (message.type === 'audio' && Object.keys(message).length === 2 && atob(message.pcm).length === 3200) {
             probe.audio++;
+            if (!probe.stalled) receive({ type: 'ack', frame: String(++frame) });
           } else {
             probe.jobs.push(message);
           }
@@ -81,7 +83,7 @@ test('Local keeps OpenAI credentials, notes, suggestions and saved history out o
     const preflight = get('provider').disabled && !probe.captures;
     // A queued change event must not reroute an already-started session.
     pick('provider', 'openai');
-    probe.receive({ type: 'ready' });
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     await until(() => probe.audio > 0, 'local tab audio', 10_000);
     probe.receive({ type: 'partial', text: 'ミナさん' });
     const partial = get('partial').textContent;
@@ -107,7 +109,7 @@ test('Local keeps OpenAI credentials, notes, suggestions and saved history out o
   assert.equal(result.initial, 'openai');
   assert.ok(result.hidden && result.idle && result.preflight);
   assert.deepEqual(result.requests, [{ permissions: ['nativeMessaging'] }]);
-  assert.deepEqual(result.jobs, [{ type: 'start', input: 'ja', target: 'es' }]);
+  assert.deepEqual(result.jobs, [{ type: 'start', audioProtocol: 'ack-v1', input: 'ja', target: 'es' }]);
   assert.equal(result.partial, 'ミナさん');
   assert.match(result.caption, /Mina, ¿cómo vas\?/);
   assert.match(result.active, /Local/);
@@ -133,7 +135,7 @@ test('Local Video needs no key and fails closed on missing models or helper disc
     const failed = !probe.captures && get('alert').textContent;
     get('start').click();
     await until(() => probe.jobs.length === 2, 'retry on the same provider');
-    probe.receive({ type: 'ready' });
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     await until(() => probe.audio, 'video audio', 10_000);
     probe.receive({ type: 'final', text: 'Thank you.', translation: 'Gracias.' });
     const caption = get('turns').innerText;
@@ -145,7 +147,7 @@ test('Local Video needs no key and fails closed on missing models or helper disc
     };
   });
   assert.match(result.failed, /transcription/);
-  assert.deepEqual(result.jobs, Array(2).fill({ type: 'start', input: 'en', target: 'es' }));
+  assert.deepEqual(result.jobs, Array(2).fill({ type: 'start', audioProtocol: 'ack-v1', input: 'en', target: 'es' }));
   assert.match(result.caption, /Gracias\./);
   assert.equal(result.network, 0);
   assert.match(result.error, /helper/i);
@@ -171,6 +173,34 @@ test('denying native messaging blocks Local before either provider or tab captur
   });
 });
 
+test('an outdated Mac helper blocks capture and a stalled one releases the tab', async t => {
+  const panel = await providerPanel(t, meeting);
+  const result = await panel(async until => {
+    pick('provider', 'local');
+    get('start').click();
+    await until(() => probe.jobs.length, 'helper preflight');
+    probe.receive({ type: 'ready' });
+    await until(() => !get('alert').hidden, 'protocol mismatch');
+    const beforeRetry = { captured: probe.captures, message: get('alert').textContent };
+    probe.stalled = true;
+    get('start').click();
+    await until(() => probe.jobs.length === 2, 'updated helper');
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
+    await until(() => probe.context?.state === 'closed' && !get('setup').hidden, 'stalled helper cleanup', 10_000);
+    return {
+      beforeRetry, sent: probe.audio, message: get('alert').textContent,
+      closed: probe.closed, network: probe.network, provider: get('provider').value,
+    };
+  });
+  assert.equal(result.beforeRetry.captured, 0);
+  assert.match(result.beforeRetry.message, /rebuild the Mac helper/);
+  assert.ok(result.sent > 0 && result.sent <= 24);
+  assert.match(result.message, /keep up/);
+  assert.equal(result.closed, 2);
+  assert.equal(result.network, 0);
+  assert.equal(result.provider, 'local');
+});
+
 test('cancelling Local preflight keeps a late ready event from capturing after a switch to OpenAI', async t => {
   const panel = await providerPanel(t, meeting);
   const result = await panel(async until => {
@@ -180,7 +210,7 @@ test('cancelling Local preflight keeps a late ready event from capturing after a
     get('stop').click();
     await until(() => !get('setup').hidden && !get('provider').disabled, 'cancelled preflight');
     pick('provider', 'openai');
-    probe.receive({ type: 'ready' });
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     get('start').click();
     await until(() => get('settings-dialog').open, 'OpenAI key prompt');
     return {

@@ -59,7 +59,7 @@ test('native host accepts framed UTF-8, rejects invalid jobs and stops on EOF wi
     const host = join(folder, 'host');
     const source = fileURLToPath(new URL('../local/native/', import.meta.url));
     execFileSync('xcrun', ['swiftc', '-parse-as-library', '-module-cache-path', join(folder, 'modules'),
-      join(source, 'Kiku.swift'), join(source, 'Messaging.swift'), '-o', host], {
+      join(source, 'Kiku.swift'), join(source, 'Messaging.swift'), join(source, 'Processing.swift'), '-o', host], {
       env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' },
     });
 
@@ -70,6 +70,8 @@ test('native host accepts framed UTF-8, rejects invalid jobs and stops on EOF wi
     for (const body of [
       frame({ ...job, text: ' ' }), frame({ ...job, text: '🦊'.repeat(1_001) }),
       frame({ ...job, input: 'de' }), frame({ type: 'start', input: 'es', target: 'ja' }),
+      frame({ type: 'start', input: 'ja', target: 'en', audioProtocol: 'unknown' }),
+      frame({ type: 'start', input: 'ja', target: 'en', audioProtocol: 'ack-v1', extra: 'ignored' }),
       frame({ type: 'audio', pcm: 'AAAA' }), Buffer.from([1, 0, 0, 0, 123]), Buffer.from([1, 128, 0, 0]),
     ]) await request(host, body, error);
     await request(host);

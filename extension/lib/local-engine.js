@@ -1,10 +1,12 @@
 const host = 'com.kiku.local';
+const audioProtocol = 'ack-v1';
+const maxPendingFrames = 24; // 2.4 seconds, matching the bounded Swift queues.
 const unavailable = 'Kiku Local could not connect to its Mac helper. Check the installation and try again.';
 const audioError = 'Kiku Local could not process audio from this tab. Start again.';
 const errors = {
   speech: 'On-device transcription is unavailable. Check that the speech model for this language is installed.',
   translation: 'On-device translation is unavailable. Check the downloaded translation languages in System Settings.',
-  protocol: 'Kiku Local and its Mac helper could not communicate. Check that both are up to date.',
+  protocol: 'Kiku Local and its Mac helper could not communicate. Update the extension and rebuild the Mac helper.',
   overload: 'The Mac helper could not keep up with speech. Close other apps and start again.',
   internal: 'The Mac helper stopped processing. Try again.',
 };
@@ -25,7 +27,15 @@ function request(message, signal, live) {
     let port, source, node;
     let ready = false;
     let stopped = false;
-    const timeout = setTimeout(() => fail('The Mac helper took too long to respond. Try again.'), 30_000);
+    let sent = 0, consumed = 0;
+    let timeout = setTimeout(() => fail('The Mac helper took too long to respond. Try again.'), 30_000);
+
+    // Speech pulls silent audio too. Captions and new outgoing frames never
+    // extend this deadline. An idle port with no pending audio needs no timer.
+    function watchProgress() {
+      clearTimeout(timeout);
+      if (sent > consumed) timeout = setTimeout(() => fail(errors.overload), 3_000);
+    }
 
     function stop() {
       stopped = true;
@@ -75,6 +85,9 @@ function request(message, signal, live) {
         node.port.onmessage = ({ data }) => {
           if (stopped) return;
           if (!(data instanceof ArrayBuffer) || data.byteLength !== 3200) return fail(audioError);
+          if (sent - consumed >= maxPendingFrames) return fail(errors.overload);
+          sent++;
+          if (sent === consumed + 1) watchProgress();
           send({ type: 'audio', pcm: btoa(String.fromCharCode(...new Uint8Array(data))) });
         };
         source.connect(node);
@@ -92,9 +105,15 @@ function request(message, signal, live) {
         return fail(typeof code === 'string' && Object.hasOwn(errors, code) ? errors[code] : errors.protocol);
       }
       if (live && !ready && event?.type === 'ready') {
+        if (event.audioProtocol !== audioProtocol) return fail(errors.protocol);
         ready = true;
         clearTimeout(timeout);
         return resolve(attach);
+      }
+      if (ready && event?.type === 'ack') {
+        if (consumed === sent || event.frame !== String(consumed + 1)) return fail(errors.protocol);
+        consumed++;
+        return watchProgress();
       }
       if (!live && event?.type === 'final' && nonempty(event.translation)) {
         stop();
@@ -127,7 +146,7 @@ function request(message, signal, live) {
 
 export async function prepare({ input, target, signal, onPartial, onFinal, onError }) {
   if (!['ja', 'en'].includes(input) || !['es', 'en'].includes(target)) throw new Error('Choose a supported language pair.');
-  return request({ type: 'start', input, target }, signal, { onPartial, onFinal, onError });
+  return request({ type: 'start', input, target, audioProtocol }, signal, { onPartial, onFinal, onError });
 }
 
 export async function translate({ input, target, text, signal }) {

@@ -29,13 +29,17 @@ async function localPanel(t, url) {
     chrome.runtime.connectNative = name => {
       if (name !== 'com.kiku.local') throw new Error('Unexpected helper');
       probe.connections++;
+      let receive, frame = 0;
       return {
-        onMessage: { addListener: callback => { probe.receive = callback; } },
+        onMessage: { addListener: callback => { probe.receive = receive = callback; } },
         onDisconnect: { addListener: callback => { probe.fail = callback; } },
         disconnect() { probe.disconnects++; },
         postMessage(message) {
           if (message.type === 'audio') {
-            if (atob(message.pcm).length === 3200) probe.audio++;
+            if (atob(message.pcm).length === 3200) {
+              probe.audio++;
+              receive({ type: 'ack', frame: String(++frame) });
+            }
           } else {
             probe.jobs.push(message);
           }
@@ -53,7 +57,7 @@ test('Local waits for Start and installed models, renders captions and clears th
     get('start').click();
     await until(() => probe.jobs.length, 'local preflight');
     const beforeReady = (await chrome.tabCapture.getCapturedTabs()).length;
-    probe.receive({ type: 'ready' });
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     await until(() => probe.audio > 0, 'PCM from the captured tab', 10000);
     probe.receive({ type: 'partial', text: '会議' });
     const partial = get('partial').textContent;
@@ -69,7 +73,7 @@ test('Local waits for Start and installed models, renders captions and clears th
       closed: probe.disconnects, cleared: !get('turns').textContent && !get('partial').textContent && !get('setup').hidden,
     };
   });
-  assert.deepEqual(result.jobs, [{ type: 'start', input: 'ja', target: 'es' }]);
+  assert.deepEqual(result.jobs, [{ type: 'start', audioProtocol: 'ack-v1', input: 'ja', target: 'es' }]);
   assert.ok(result.idle && result.cleared);
   assert.equal(result.beforeReady, 0);
   assert.equal(result.network, 0);
@@ -94,7 +98,7 @@ test('Local rejects the wrong mode, a missing model and loss of the Video helper
     const failed = !probe.context && get('alert').textContent;
     get('start').click();
     await until(() => probe.jobs.length === 2, 'second model check');
-    probe.receive({ type: 'ready' });
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
     await until(() => probe.audio, 'video PCM', 10000);
     probe.fail();
     await until(() => probe.context.state === 'closed', 'loss of helper to stop capture');
