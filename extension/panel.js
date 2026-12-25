@@ -46,7 +46,7 @@ const settings = settingsMenu({
     const follow = nearBottom();
     const panel = byId('panel');
     panel.classList.toggle('romaji-only', profile.romajiOnly);
-    panel.classList.toggle('show-japanese', local ? byId('local-original').checked : profile.showJapanese);
+    updateOriginalVisibility();
     panel.classList.toggle('show-romaji', profile.showRomaji);
     current?.chat?.refreshPreviews?.();
     showAliases();
@@ -80,12 +80,18 @@ function saveProcessing() {
   }).catch(() => toast('Couldn’t save the processing choice. Check it next time you open Kiku.'));
 }
 
+function updateOriginalVisibility() {
+  // When both languages match, the partial transcript is the caption.
+  const visible = local ? spoken.value === target || byId('local-original').checked : settings.showJapanese;
+  byId('panel').classList.toggle('show-japanese', visible);
+}
+
 function setProvider(value) {
   local = value !== 'openai';
   provider.value = local ? 'local' : 'openai';
   translator.reset();
   byId('panel').classList.toggle('local', local);
-  byId('panel').classList.toggle('show-japanese', local ? byId('local-original').checked : settings.showJapanese);
+  updateOriginalVisibility();
   byId('active-provider').textContent = local ? 'Local' : 'OpenAI';
   byId('settings').hidden = byId('key-status').hidden = byId('auto-detect').hidden = local;
   byId('local-guide').hidden = byId('spoken-choice').hidden = !local;
@@ -595,6 +601,8 @@ async function start() {
   byId('pair').textContent = (local ? spoken.value.toUpperCase() : 'Auto') + ' → ' + target.toUpperCase();
   byId('context').hidden = local || video;
   byId('local-display').hidden = !local || spoken.value === target;
+  byId('partial').lang = local ? spoken.value : '';
+  updateOriginalVisibility();
   byId('feed-title').removeAttribute('title');
   byId('feed-title').textContent = video ? 'Live captions' : 'Conversation';
   byId('origin').textContent = video ? 'Tab audio' : 'Google Meet audio';
@@ -681,7 +689,7 @@ async function initialize() {
   byId('install-command').textContent = 'npm run local:install -- ' + chrome.runtime.id;
   byId('local-original').onchange = () => {
     const follow = nearBottom();
-    byId('panel').classList.toggle('show-japanese', byId('local-original').checked);
+    updateOriginalVisibility();
     if (follow) scrollDown();
   };
   provider.onchange = () => {

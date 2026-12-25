@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openAudioTab } from './helper.js';
+import { checkLocalPartials, openAudioTab } from './helper.js';
 
 const meeting = 'https://meet.google.com/abc-defg-hij';
 
@@ -119,6 +119,15 @@ test('Local keeps OpenAI credentials, notes, suggestions and saved history out o
   assert.equal(result.history, 0);
   assert.equal(result.late, '');
   assert.deepEqual(result.restored, ['Mina, ミナ', 'Ticket ABC-123 is under review.', 'true']);
+});
+
+test('Local hides partials with Original off but keeps them for English transcription', async t => {
+  const panel = await providerPanel(t, meeting);
+  await panel(() => pick('provider', 'local'));
+  await checkLocalPartials(panel, 'local-original', () => {
+    pick('local-language', 'en');
+    get('en').click();
+  });
 });
 
 test('Local Video needs no key and fails closed on missing models or helper disconnection', async t => {

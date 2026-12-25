@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { copyExtension } from '../../scripts/local-mac.mjs';
-import { checkLocalLanguageSwaps, openAudioTab } from './helper.js';
+import { checkLocalLanguageSwaps, checkLocalPartials, openAudioTab } from './helper.js';
 
 async function localPanel(t, url) {
   const extension = mkdtempSync(join(tmpdir(), 'kiku-local-browser-'));
@@ -81,6 +81,14 @@ test('Local waits for Start and installed models, renders captions and clears th
   assert.match(result.captions, /会議です。/);
   assert.equal(result.translated, 'Es una reunión.');
   assert.equal(result.closed, 1);
+});
+
+test('Kiku Local hides partials with Original off but keeps them for English transcription', async t => {
+  const panel = await localPanel(t, 'https://meet.google.com/abc-defg-hij');
+  await checkLocalPartials(panel, 'original', () => {
+    get('input').value = 'en';
+    get('target').value = 'en';
+  });
 });
 
 test('Local rejects the wrong mode, a missing model and loss of the Video helper without cloud fallback', async t => {

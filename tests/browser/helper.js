@@ -116,6 +116,44 @@ export async function checkLocalLanguageSwaps(panel, sourceId, targetId) {
   }
 }
 
+export async function checkLocalPartials(panel, originalId, chooseEnglishCaptions) {
+  const start = () => panel(async until => {
+    const jobs = probe.jobs.length;
+    const frames = probe.audio;
+    get('start').click();
+    await until(() => probe.jobs.length > jobs, 'local model check');
+    probe.receive({ type: 'ready', audioProtocol: 'ack-v1' });
+    await until(() => probe.audio > frames, 'local tab audio', 10_000);
+  });
+  await start();
+  const visibility = await panel(async (until, id) => {
+    probe.receive({ type: 'partial', text: '会議' });
+    const before = get('partial').checkVisibility();
+    get(id).click();
+    const after = get('partial').checkVisibility();
+    probe.receive({ type: 'partial', text: '会議です' });
+    const updated = get('partial').checkVisibility();
+    get('stop').click();
+    await until(async () => (await chrome.tabCapture.getCapturedTabs())
+      .every(tab => tab.status === 'stopped'), 'tab release');
+    return [before, after, updated];
+  }, originalId);
+  assert.deepEqual(visibility, [true, false, false]);
+
+  await panel(chooseEnglishCaptions);
+  await start();
+  const transcription = await panel((_, id) => {
+    probe.receive({ type: 'partial', text: 'Welcome' });
+    const result = {
+      checkbox: get(id).checkVisibility(), checked: get(id).checked, lang: get('partial').lang,
+      partial: get('partial').checkVisibility() && get('partial').textContent,
+    };
+    get('stop').click();
+    return result;
+  }, originalId);
+  assert.deepEqual(transcription, { checkbox: false, checked: false, lang: 'en', partial: 'Welcome' });
+}
+
 export async function playTone(page, volume) {
   await page.evaluate(async volume => {
     const audio = new AudioContext();

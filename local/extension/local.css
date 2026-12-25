@@ -70,7 +70,7 @@ meter { width: 36%; }
 #partial, article { padding: 13px 0; line-height: 1.6; }
 article { font-size: 17px; border-top: 1px solid #e9eaee; }
 #partial, .original { font-size: 14px; color: var(--muted); }
-#live:has(#original:not(:checked)) .original { display: none; }
+#live:has(label:not([hidden]) #original:not(:checked)) :is(.original, #partial) { display: none; }
 
 @media (forced-colors: none) {
   :is(button, select, input, [tabindex]):focus-visible { outline: none; }
