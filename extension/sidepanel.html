@@ -25,6 +25,7 @@
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3.1 3.1 0 1 1 5 2.5c-1 .7-2 1.1-2 2.4M12 17h.01"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v1"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><path d="M11 13a6.5 6.5 0 1 1 3 3l-2.5 2.5H9v3H2.5v-4.2L10 10"/><circle cx="16.5" cy="7.5" r="1"/></symbol>
     <symbol id="i-show" viewBox="0 0 24 24"><path d="M2 12S5.5 5 12 5s10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -45,7 +46,7 @@
     <header>
       <div class="wordmark"><img src="assets/mark.svg" width="31" height="31" alt="">Kiku</div>
       <div id="tools">
-        <button id="history-open" class="pill" aria-haspopup="dialog" hidden><svg><use href="#i-history"/></svg>History</button>
+        <button id="history-open" class="icon" title="History" aria-label="History" aria-haspopup="dialog" hidden><svg><use href="#i-history"/></svg></button>
         <button id="help" class="icon" aria-label="How to use Kiku" title="How to use Kiku"><svg><use href="#i-help"/></svg></button>
       </div>
       <div id="controls" hidden>
@@ -65,42 +66,44 @@
             <option value="meet">Meeting</option>
             <option value="video">Video</option>
           </select>
-          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          <svg><use href="#i-down"/></svg>
         </label>
         <h1 id="meeting-title">Google <br>Meet</h1>
         <h1 id="video-title" hidden>Live <br>captions</h1>
       </div>
       <label class="row processing">
-        <span><svg aria-hidden="true"><use href="#i-globe"/></svg>Processing</span>
-        <select id="provider">
-          <option value="openai">OpenAI · Cloud</option>
-          <option value="local">Local · Mac</option>
-        </select>
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>Processing
+        <span class="choice">
+          <select id="provider">
+            <option value="openai">OpenAI · Cloud</option>
+            <option value="local">Local · Mac</option>
+          </select>
+          <svg aria-hidden="true"><use href="#i-down"/></svg>
+        </span>
       </label>
       <div class="languages">
+        <svg aria-hidden="true"><use href="#i-translate"/></svg>
         <span id="auto-detect" title="Kiku detects the spoken language as it changes">Auto-detect</span>
-        <select id="local-language" aria-label="Spoken language" hidden>
-          <option value="ja">Japanese</option>
-          <option value="en">English</option>
-        </select>
-        <svg><use href="#i-arrow"/></svg>
+        <label class="choice" id="spoken-choice" hidden>
+          <select id="local-language" aria-label="Spoken language">
+            <option value="ja">Japanese</option>
+            <option value="en">English</option>
+          </select>
+          <svg aria-hidden="true"><use href="#i-down"/></svg>
+        </label>
+        <svg class="direction" aria-hidden="true"><use href="#i-arrow"/></svg>
         <div class="targets" role="group" aria-label="Translate into">
           <button id="es" aria-pressed="true">Spanish</button>
           <button id="en" aria-pressed="false">English</button>
         </div>
       </div>
 
-      <div id="local-guide" hidden>
-        <h2><svg aria-hidden="true"><use href="#i-lock"/></svg>On this Mac</h2>
-        <p>Apple transcribes and translates one spoken language at a time. No saved captions, suggestions or rōmaji.</p>
-        <details>
-          <summary>Set up the Mac helper</summary>
-          <p>Requires macOS 26.4 or later, installed language models and the Kiku source folder. Run this command from that folder for this extension.</p>
-          <code id="install-command"></code>
-          <p>Allow Chrome to communicate with the helper when prompted. If it is unavailable, Kiku stops.</p>
-        </details>
-      </div>
-      <div id="meeting-fields">
+      <details id="meeting-fields">
+        <summary>
+          <svg aria-hidden="true"><use href="#i-notes"/></svg>Meeting details
+          <span id="meeting-summary">Optional</span>
+          <svg aria-hidden="true"><use href="#i-down"/></svg>
+        </summary>
         <div class="field">
           <div class="row">
             <label for="aliases">Your name and aliases</label>
@@ -116,11 +119,11 @@
         <div class="field">
           <label for="notes">Meeting context</label>
           <div class="notes-wrap">
-            <textarea id="notes" spellcheck="false" autocomplete="off" rows="4" maxlength="4000" placeholder="Add ticket updates, blockers, and next steps to help Kiku suggest replies."></textarea>
+            <textarea id="notes" spellcheck="false" autocomplete="off" rows="3" maxlength="4000" placeholder="Add updates or blockers to guide suggested replies."></textarea>
             <span class="counter"><span id="count">0</span> / 4000</span>
           </div>
         </div>
-      </div>
+      </details>
       <div id="video-guide" role="status" hidden>
         <div class="video-icon" aria-hidden="true"><svg><use href="#i-play"/></svg></div>
         <div>
@@ -129,16 +132,11 @@
         </div>
       </div>
 
-      <button class="row" id="key-status" data-configured="false" aria-haspopup="dialog">
-        <svg><use href="#i-key"/></svg>OpenAI API key
-        <span>Set up</span>
-        <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-      </button>
       <p id="alert" class="error" role="alert" hidden></p>
       <div class="begin">
         <p id="history-notice" hidden>History on · Meet text saved in this profile</p>
         <button id="start" class="primary"><svg aria-hidden="true"><use href="#i-wave"/></svg><span>Start listening</span></button>
-        <p id="privacy">Ask first. OpenAI receives tab audio, transcripts, aliases and notes. API charges apply.</p>
+        <p id="privacy">Get consent to share tab audio, transcripts, names and notes with OpenAI. API charges apply.</p>
       </div>
     </section>
 
@@ -171,6 +169,12 @@
     </section>
 
     <footer id="quick-tools">
+      <button id="key-status" class="setup-tool" data-configured="false" aria-haspopup="dialog" title="OpenAI API key">
+        <svg aria-hidden="true"><use href="#i-key"/></svg><span>Set up API key</span>
+      </button>
+      <button id="local-guide" class="setup-tool" aria-haspopup="dialog" hidden>
+        <svg aria-hidden="true"><use href="#i-lock"/></svg>Mac helper
+      </button>
       <span id="active-provider">OpenAI</span>
       <div id="monitor" hidden>
         <progress id="level" aria-label="Audio level" max="1" value="0"></progress>
@@ -314,12 +318,19 @@
     <button class="primary" id="save-settings">Save changes</button>
   </dialog>
 
+  <dialog id="helper-setup" aria-labelledby="helper-title">
+    <div class="row"><h2 id="helper-title">Set up the Mac helper</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <p>Apple transcribes and translates one spoken language at a time. Local sessions have no saved captions, suggestions or rōmaji.</p>
+    <p>Requires macOS 26.4 or later and installed language models. Run this command from the Kiku source folder for this extension.</p>
+    <code id="install-command"></code>
+    <p>Allow Chrome to communicate with the helper when prompted. If the helper is unavailable, Kiku stops.</p>
+  </dialog>
   <dialog id="info">
     <div class="row"><h2>How to use Kiku</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <p>Click the Kiku fox on the tab you want to hear. Choose <b>Meeting</b> or <b>Video</b>, then choose <b>Processing</b>. The choice applies to captions and typed text. Stop listening before changing it.</p>
-    <p><b>Local · Mac</b> uses installed Apple models and the Kiku Mac helper. Pick Japanese or English as the spoken language. Stop clears the captions. No key or cloud fallback is used.</p>
+    <p><b>Local · Mac</b> uses installed Apple models. Open <b>Mac helper</b> at the bottom for setup. Pick Japanese or English as the spoken language. Stop clears the captions. No key or cloud fallback is used.</p>
     <p><b>OpenAI · Cloud</b> sends tab audio and text to OpenAI. Add your API key in Settings. API charges apply. The following features describe OpenAI processing.</p>
-    <p><b>Meeting</b> works with Google Meet. Review your aliases and notes. Ask participants for permission before you click <b>Start listening</b>. Check suggested replies before speaking, or click <b>Suggest</b> to request one.</p>
+    <p><b>Meeting</b> works with Google Meet. Open <b>Meeting details</b> to review your aliases and notes. These are included even when the section is closed. Ask participants for permission before you click <b>Start listening</b>. Check suggested replies before speaking, or click <b>Suggest</b> to request one.</p>
     <p>In Meet, Kiku uses visible speaking indicators to assign a number and color for this call. If labels are missing, try opening Meet’s <b>People</b> panel. Labels can be wrong when people talk over each other. Speaker numbers and the meeting title stay local.</p>
     <p><b>Video</b> adds live captions on HTTPS sites. Click <b>Start translating</b> and play the video. Use audio you may share with OpenAI. Protected content may be silent. Kiku leaves your meeting profile and notes out of video translations.</p>
     <p>Kiku detects the spoken language for each caption in both modes. <b>MIX</b> means someone used multiple languages in one turn. In <b>Settings</b>, enable <b>Original</b> to see the transcript or <b>Rōmaji</b> for Japanese pronunciation.</p>

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const extension = fileURLToPath(new URL('../../extension', import.meta.url));
 const profile = 'Mina, ミナ';
 const fakeKey = 'sk-fake-value-for-offline-tests';
+const meetingToggle = '#meeting-fields > summary';
 
 async function openPanel(t, folder = extension) {
   const context = await chromium.launchPersistentContext('', {
@@ -37,6 +38,14 @@ async function reloadPanel(page) {
   await page.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
 }
 
+async function checkCollapsedMeeting(page, state) {
+  assert.ok(await page.isVisible(meetingToggle));
+  assert.equal(await page.getAttribute('#meeting-fields', 'open'), null);
+  assert.ok(await page.isHidden('#aliases'));
+  assert.ok(await page.isHidden('#notes'));
+  assert.equal(await page.innerText('#meeting-summary'), state);
+}
+
 async function checkCredential(page, configured) {
   assert.equal(await page.getAttribute('#key-status', 'data-configured'), String(configured));
   // Escape hides a native dialog before the browser dispatches its close event.
@@ -57,6 +66,13 @@ test('the English setup starts empty and offers Meeting and Video', async t => {
   await page.setViewportSize({ width: 320, height: 640 });
   assert.equal(await page.getAttribute('html', 'lang'), 'en');
   assert.equal(await page.evaluate(() => document.body.scrollWidth), 320);
+  await checkCollapsedMeeting(page, 'Optional');
+  assert.match(await page.innerText(meetingToggle), /Meeting details/);
+  assert.ok(await page.isVisible('#key-status'));
+  assert.ok(await page.isHidden('#active-provider'));
+  assert.ok(await page.isHidden('#local-guide'));
+  const setup = page.locator('#setup');
+  assert.ok(await setup.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
   assert.equal(await page.inputValue('#aliases'), '');
   assert.equal(await page.inputValue('#notes'), '');
   assert.equal(await page.getAttribute('#es', 'aria-pressed'), 'true');
@@ -66,6 +82,7 @@ test('the English setup starts empty and offers Meeting and Video', async t => {
   assert.equal(await page.innerText('.languages > span'), 'Auto-detect');
   assert.ok(await page.locator('.languages > span').evaluate(el => el.clientHeight < 30));
   await page.selectOption('#source', 'video');
+  assert.ok(await page.isHidden(meetingToggle));
   assert.equal(await page.innerText('#start'), 'Start translating');
   assert.equal(await page.innerText('.languages > span'), 'Auto-detect');
 });
@@ -254,6 +271,7 @@ test('Video isolates the meeting profile and forget clears all settings', async 
   await page.fill('#key', fakeKey);
   await page.check('#romaji-only');
   await saveSettings(page);
+  await checkCollapsedMeeting(page, 'Names');
   assert.equal(await page.inputValue('#aliases'), profile);
   // Simulate a fresh Chrome session without assuming how preferences are encoded.
   await page.evaluate(() => chrome.storage.session.clear());
@@ -264,9 +282,12 @@ test('Video isolates the meeting profile and forget clears all settings', async 
   assert.ok(await page.isChecked('#romaji-only'));
   await page.fill('#key', fakeKey);
   await saveSettings(page);
+  await page.click(meetingToggle);
   await page.fill('#aliases', 'Team alias');
   await page.fill('#notes', 'Private notes');
   await page.selectOption('#source', 'video');
+  assert.ok(await page.isHidden('#meeting-fields'));
+  assert.equal(await page.getAttribute('#meeting-fields', 'open'), null);
   assert.equal(await page.inputValue('#aliases'), '');
   assert.equal(await page.inputValue('#notes'), '');
   assert.ok(await page.isHidden('#history-open'));
@@ -277,6 +298,7 @@ test('Video isolates the meeting profile and forget clears all settings', async 
   await page.check('#show-japanese');
   await saveSettings(page);
   await page.selectOption('#source', 'meet');
+  await checkCollapsedMeeting(page, 'Names & notes');
   assert.equal(await page.inputValue('#aliases'), 'Team alias');
   assert.equal(await page.inputValue('#notes'), 'Private notes');
   assert.equal(await page.getAttribute('#es', 'aria-pressed'), 'true');
@@ -321,16 +343,38 @@ test('conversation extras and suggested replies can be configured independently'
   assert.ok(!await page.isChecked('#show-japanese'));
 });
 
-test('the extension remembers the selected language and user-entered meeting draft', async t => {
+test('the meeting summary reveals only which fields are filled and restores the collapsed draft on reload', async t => {
   const page = await openPanel(t);
-  await page.fill('#aliases', profile);
+  await page.click(meetingToggle);
   const notes = 'Discuss the new schedule.\nConfirm availability.';
   await page.fill('#notes', notes);
+  assert.equal(await page.innerText('#meeting-summary'), 'Notes');
+  await page.fill('#aliases', profile);
+  assert.equal(await page.innerText('#meeting-summary'), 'Names & notes');
   await page.click('#en');
   await reloadPanel(page);
+  await checkCollapsedMeeting(page, 'Names & notes');
+  const summary = await page.locator(meetingToggle).evaluate(el => el.outerHTML);
+  assert.doesNotMatch(summary, /Mina|ミナ|Discuss the new schedule|Confirm availability/);
   assert.equal(await page.getAttribute('#en', 'aria-pressed'), 'true');
   assert.equal(await page.inputValue('#aliases'), profile);
   assert.equal(await page.inputValue('#notes'), notes);
+
+  await page.click(meetingToggle);
+  await page.selectOption('#provider', 'local');
+  assert.ok(await page.isHidden('#meeting-fields'));
+  assert.equal(await page.getAttribute('#meeting-fields', 'open'), null);
+  assert.equal(await page.inputValue('#aliases'), '');
+  assert.equal(await page.inputValue('#notes'), '');
+  await page.selectOption('#provider', 'openai');
+  await checkCollapsedMeeting(page, 'Names & notes');
+  await page.click(meetingToggle);
+  assert.equal(await page.inputValue('#aliases'), profile);
+  assert.equal(await page.inputValue('#notes'), notes);
+  await page.fill('#notes', '');
+  assert.equal(await page.innerText('#meeting-summary'), 'Names');
+  await page.fill('#aliases', '');
+  assert.equal(await page.innerText('#meeting-summary'), 'Optional');
 });
 
 test('the startup check can read its local manifest without any outside requests', async t => {
@@ -481,6 +525,7 @@ test('typed translation works in both directions without sharing meeting data or
     };
   }, { japanese, reading, spanish });
 
+  await page.click(meetingToggle);
   await page.fill('#aliases', 'Private alias');
   await page.fill('#notes', 'Private notes');
   await page.click('#translate-open');
@@ -577,6 +622,7 @@ test('rejects credentials outside Settings and hides an unsaved key on blur and 
   assert.match(await page.innerText('#settings-error'), /without spaces/);
   await page.fill('#key', fakeKey);
   await saveSettings(page);
+  await page.click(meetingToggle);
   await page.fill('#aliases', 'ミナ' + fakeKey);
   await page.fill('#notes', 'Update ' + fakeKey);
   await page.click('#en');
@@ -622,10 +668,12 @@ test('Clear my data purges every draft and closes sensitive views in other panel
   await page.fill('#key', fakeKey);
   await page.check('#save-history');
   await saveSettings(page);
+  await page.click(meetingToggle);
   await page.fill('#notes', 'Project draft');
   const second = await page.context().newPage();
   await second.goto(page.url());
   await second.waitForFunction(() => document.getElementById('start').onclick);
+  await second.click(meetingToggle);
   await second.fill('#notes', 'Another meeting');
   await second.click('#translate-open');
   await second.fill('#translate-input', 'Private translation');
@@ -636,6 +684,7 @@ test('Clear my data purges every draft and closes sensitive views in other panel
   await page.click('#help');
   await page.click('#forget');
   await second.waitForSelector('#translator', { state: 'hidden' });
+  await checkCollapsedMeeting(second, 'Optional');
   assert.equal(await second.inputValue('#translate-input'), '');
   assert.equal(await second.inputValue('#aliases'), '');
   assert.equal(await second.inputValue('#notes'), '');
@@ -688,7 +737,17 @@ test('new panels remember the selected processor without rerouting an open panel
   assert.equal(await first.inputValue('#local-language'), 'en');
   assert.ok(await first.isHidden('#key-status'));
   assert.ok(await first.isHidden('#meeting-fields'));
+  assert.ok(await first.isHidden('#active-provider'));
+  assert.ok(await first.isHidden('#helper-setup'));
+  await first.click('#local-guide');
+  await first.waitForSelector('#helper-setup:modal');
+  const id = await first.evaluate(() => chrome.runtime.id);
+  assert.equal(await first.innerText('#install-command'), 'npm run local:install -- ' + id);
+  await first.keyboard.press('Escape');
+  await first.waitForSelector('#helper-setup', { state: 'hidden' });
   await first.click('#translate-open');
+  assert.ok(await first.isHidden('#local-guide'));
+  assert.ok(await first.isVisible('#translate-provider'));
   await first.fill('#translate-input', 'ローカル');
   assert.equal(await first.evaluate(() => document.body.scrollWidth), 320);
 

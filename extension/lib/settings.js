@@ -28,7 +28,7 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
     const { configured, remembered } = credentials;
     status.dataset.configured = String(Boolean(configured));
     status.querySelector('span').textContent = configured ? (remembered ? 'Saved here' : 'Session only') :
-      remembered ? 'Check key' : 'Set up';
+      remembered ? 'Check API key' : 'Set up API key';
     if (dialog.open && !save.disabled && !key.value && !removing && remember.checked === wasRemembered) {
       resetKeyFields();
     }

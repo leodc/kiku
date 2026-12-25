@@ -82,7 +82,7 @@ function setProvider(value) {
   byId('panel').classList.toggle('show-japanese', local ? byId('local-original').checked : settings.showJapanese);
   byId('active-provider').textContent = local ? 'Local' : 'OpenAI';
   byId('settings').hidden = byId('key-status').hidden = byId('auto-detect').hidden = local;
-  byId('local-guide').hidden = spoken.hidden = !local;
+  byId('local-guide').hidden = byId('spoken-choice').hidden = !local;
   changeSource();
 }
 
@@ -110,10 +110,19 @@ function saveDraft() {
   }).then(saved => { if (!saved) failed(); }, failed);
 }
 
+// Indicate what will be shared even when the details are folded.
+function showMeetingSummary() {
+  const names = aliases.value.trim();
+  const context = notes.value.trim();
+  byId('meeting-summary').textContent = names && context ? 'Names & notes' :
+    names ? 'Names' : context ? 'Notes' : 'Optional';
+}
+
 function showAliases() {
   const override = meetingDraft.aliases;
   aliases.value = local || source === 'video' ? '' : override ?? settings.aliases;
   byId('use-profile').hidden = override === undefined || !settings.aliases;
+  showMeetingSummary();
 }
 
 function guardMeetingInput(field) {
@@ -142,8 +151,7 @@ async function refreshVideoGuide() {
   guide.querySelector('use').setAttribute('href', needsAccess ? '#i-lock' : error ? '#i-play' : '#i-check');
   guide.querySelector('h2').textContent = needsAccess ? 'Allow access to this tab' :
     error ? 'Check the video tab' : 'Video tab ready';
-  guide.querySelector('p').textContent = error ||
-    'Click Start translating and play the video with sound. Some protected players can block audio capture.';
+  guide.querySelector('p').textContent = error || '';
   byId('start').disabled = Boolean(error);
 }
 
@@ -153,21 +161,22 @@ function changeSource() {
   const video = source === 'video';
   byId('panel').classList.toggle('video', video);
   byId('meeting-title').hidden = video;
+  byId('meeting-fields').open = false;
   byId('history-open').hidden = byId('meeting-fields').hidden = video || local;
   byId('video-guide').hidden = byId('video-title').hidden = !video;
   byId('start').disabled = video;
   refreshVideoGuide();
   byId('history-notice').hidden = video || local || !settings.saveHistory;
   alertUser('');
-  showAliases();
   notes.value = video || local ? '' : meetingDraft.context || '';
+  showAliases();
   byId('count').textContent = notes.value.length;
   if (!local) setTarget(video ? videoTarget ?? target : meetingDraft.target ?? 'es');
   byId('source-picker').querySelector('use').setAttribute('href', video ? '#i-play' : '#i-camera');
   byId('start').querySelector('span').textContent = video ? 'Start translating' : 'Start listening';
   byId('privacy').textContent = local ?
-    'Ask permission first. Kiku processes tab audio and text on this Mac. Stop clears the captions.' : video ?
-    'Only use audio you can share with OpenAI. Kiku sends tab audio and transcripts for translation. Video captions aren’t saved. API charges apply.' :
+    'Get consent first. Kiku translates on this Mac and clears captions when you stop.' : video ?
+    'Only share permitted audio and transcripts with OpenAI. API charges apply. Video captions aren’t saved.' :
     meetingPrivacy;
 }
 
@@ -532,6 +541,7 @@ function clearPanel() {
   byId('local-original').checked = true;
   setProvider('openai');
   byId('info').close();
+  byId('helper-setup').close();
 }
 
 async function initialize() {
@@ -598,6 +608,7 @@ async function initialize() {
   for (const lang of ['es', 'en']) byId(lang).onclick = () => { setTarget(lang); saveDraft(); };
   notes.oninput = () => {
     guardMeetingInput(notes);
+    showMeetingSummary();
     saveDraft();
   };
   aliases.oninput = saveAliases;
@@ -607,6 +618,7 @@ async function initialize() {
     saveDraft();
   };
   byId('help').onclick = () => byId('info').showModal();
+  byId('local-guide').onclick = () => byId('helper-setup').showModal();
   for (const close of document.querySelectorAll('dialog .close')) close.onclick = () => close.closest('dialog').close();
   byId('context').onclick = showDetails;
   byId('forget').onclick = async () => {
