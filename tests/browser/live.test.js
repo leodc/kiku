@@ -34,7 +34,7 @@ async function startMeeting(until, {
       probe.playback = this;
     }
   };
-  window.fetch = async (url, { method, body, headers }) => {
+  window.fetch = async (url, { method, body, headers, signal }) => {
     if (method !== 'POST') throw new Error('Unexpected request');
     switch (url) {
       case 'https://api.openai.com/v1/realtime/client_secrets': {
@@ -60,6 +60,12 @@ async function startMeeting(until, {
           result = { translation: previews[probe.preview.text] };
         } else if (name === 'reply_reading') {
           probe.recovery = JSON.parse(probe.body.input);
+          if (probe.holdReading) return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => {
+              probe.readingAborted = true;
+              reject(signal.reason);
+            }, { once: true });
+          });
           result = { romaji: probe.reading };
         }
         const content = [{ type: 'output_text', text: JSON.stringify(result) }];
@@ -407,7 +413,7 @@ test('Meet revises one Spanish caption and copies only the recovered Japanese re
       flagged: card.querySelector('.tag').checkVisibility(), reply: reply.childElementCount,
     };
     send('b', completed, { transcript: correction });
-    await until(() => reply.querySelector('[data-field=romaji]'), 'the recovered reading');
+    await until(() => reply.querySelector('[data-field=romaji] .copy'), 'the recovered reading');
     // Intercept the browser write so the test never touches the system clipboard.
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async text => { probe.copied = text; } },
@@ -455,7 +461,8 @@ test('Meet revises one Spanish caption and copies only the recovered Japanese re
     probe.send('c', 'conversation.item.input_audio_transcription.completed', { transcript });
     const turns = document.getElementById('turns');
     const reply = document.getElementById('reply');
-    await until(() => reply.innerText.includes('確認しました。'), 'the next reply after a failed recovery');
+    await until(() => reply.innerText.includes('確認しました。') && reply.innerText.includes('Reading unavailable'),
+      'the next reply after a failed recovery');
     const line = reply.querySelector('[data-field=romaji]');
     const copy = line.querySelector('.copy');
     const { listMeetings } = await import('./lib/history.js');
@@ -471,6 +478,46 @@ test('Meet revises one Spanish caption and copies only the recovered Japanese re
     reading: 'Reading unavailable', canCopy: false, saved: [prefix + correction, followUp],
   });
   await panel(stopMeeting);
+});
+
+test('Suggest preserves a saved caption and Stop cancels only the unfinished pronunciation', { timeout: 35000 }, async t => {
+  const { panel } = await openAudioTab(t, 'https://meet.google.com/abc-defg-hij');
+  const caption = { translation: 'Any questions?', sourceLanguage: 'ja', addressed: false, reason: '', reply: null };
+  const reply = { ja: '今はありません。', en: 'None right now.', romaji: '' };
+  await panel(startMeeting, { source: 'meet', notes, answer: caption });
+  const manual = await panel(async (until, { caption, reply }) => {
+    const probe = window.liveProbe;
+    probe.send('a', 'input_audio_buffer.committed');
+    probe.send('a', 'conversation.item.input_audio_transcription.completed', { transcript: '質問はありますか？' });
+    await until(() => document.querySelector('#turns .translation')?.textContent === caption.translation,
+      'the confirmed caption');
+    const card = document.querySelector('#turns article');
+    probe.answer = { translation: 'Replacement', sourceLanguage: 'mul', addressed: true, reason: 'Changed', reply };
+    probe.holdReading = true;
+    card.querySelector('button').click();
+    await until(() => probe.recovery, 'reading recovery');
+    return {
+      flagged: card.querySelector('.tag').checkVisibility(),
+      language: card.querySelector('.source-language').innerText,
+      translation: card.querySelector('.translation').innerText,
+      suggestion: document.querySelector('#reply [data-field=ja] p')?.innerText,
+      recovery: probe.recovery,
+    };
+  }, { caption, reply });
+  assert.deepEqual(manual, {
+    flagged: false, language: 'JA', translation: caption.translation, suggestion: reply.ja, recovery: { ja: reply.ja },
+  });
+  await panel(stopMeeting);
+  const saved = await panel(async () => {
+    const { listMeetings } = await import('./lib/history.js');
+    return { aborted: window.liveProbe.readingAborted, turns: (await listMeetings())[0].turns };
+  });
+  assert.equal(saved.aborted, true);
+  assert.equal(saved.turns.length, 1);
+  assert.equal(saved.turns[0].translation, caption.translation);
+  assert.equal(saved.turns[0].addressed, false);
+  assert.equal(saved.turns[0].sourceLanguage, 'ja');
+  assert.deepEqual(saved.turns[0].reply, reply);
 });
 
 test('Meet keeps one anonymous color per participant across tile moves, delayed captions and history', { timeout: 35000 }, async t => {

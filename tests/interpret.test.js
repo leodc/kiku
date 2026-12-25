@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { conversation } from '../extension/lib/conversation.js';
 import { interpret, interpretPreview, replyReading } from '../extension/lib/interpret.js';
 
 const request = {
@@ -183,12 +184,34 @@ const answer = {
   es: 'Anoche ya lo agregué.',
 };
 
-test('recovers a copy of the meaning from the exact Japanese reply alone', async t => {
+function readWithRecovery(options, controller = new AbortController()) {
+  const states = [];
+  const done = Promise.withResolvers();
+  const chat = conversation({
+    options,
+    signal: controller.signal,
+    onChange({ translation, pending, addressed, reply, recovering }) {
+      if (!pending) states.push({ translation, addressed, reply: { ...reply }, recovering });
+    },
+    onSelect(turn) {
+      if (!turn.recovering) done.resolve();
+    },
+  });
+  const card = chat.add(options.text, '00:02');
+  return { card, states, settled: done.promise };
+}
+
+test('publishes the caption before recovering a copied meaning from the exact Japanese reply alone', async t => {
   const bad = { ...turn, reply: { ...answer, romaji: 'Anoche ya lo agregue.' } };
   const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ romaji: answer.romaji }));
   fetch.mock.mockImplementationOnce(async () => responseFor(bad));
-  const result = await interpret({ ...request, includeReading: true, onTranslation: assert.fail });
-  assert.deepEqual(result, { ...turn, reply: answer });
+  const { card, states, settled } = readWithRecovery({ ...request, includeReading: true });
+  await settled;
+  assert.equal(card.reading, turn.reading);
+  assert.deepEqual(states, [
+    { translation: turn.translation, addressed: true, reply: { ...answer, romaji: '' }, recovering: true },
+    { translation: turn.translation, addressed: true, reply: answer, recovering: false },
+  ]);
   assert.equal(fetch.mock.callCount(), 2);
   const body = JSON.parse(fetch.mock.calls[1].arguments[1].body);
   assert.deepEqual(JSON.parse(body.input), { ja: answer.ja });
@@ -205,7 +228,10 @@ test('recovers absent or non-Latin readings and copied English without changing 
   const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ romaji: answer.romaji }));
   for (const romaji of [undefined, null, ' ', answer.ja, 'Mō 追加', 'I ALREADY added it last night!']) {
     fetch.mock.mockImplementationOnce(async () => responseFor({ ...expected, reply: { ...english, romaji } }));
-    assert.deepEqual(await interpret({ ...request, target: 'en' }), expected);
+    const { card, settled } = readWithRecovery({ ...request, target: 'en' });
+    await settled;
+    assert.deepEqual(card.reply, english);
+    assert.equal(card.addressed, true);
   }
   assert.equal(fetch.mock.callCount(), 12);
 });
@@ -223,7 +249,13 @@ test('keeps the translation, address and reply after one failed or invalid readi
     const before = fetch.mock.callCount();
     fetch.mock.mockImplementationOnce(async () => responseFor(expected));
     fetch.mock.mockImplementationOnce(recovery, before + 1);
-    assert.deepEqual(await interpret({ ...request, includeReading: true }), expected);
+    const { card, settled } = readWithRecovery({ ...request, includeReading: true });
+    await settled;
+    assert.deepEqual(card.reply, expected.reply);
+    assert.equal(card.addressed, true);
+    assert.equal(card.translation, turn.translation);
+    assert.equal(card.reading, turn.reading);
+    assert.equal(card.error, '');
     assert.equal(fetch.mock.callCount(), before + 2);
   }
 });
@@ -236,10 +268,17 @@ test('cancels an in-flight reading retry when the meeting ends', { timeout: 2000
     retry.resolve();
   }));
   fetch.mock.mockImplementationOnce(async () => responseFor({ ...turn, reply: { ...reply, romaji: '' } }));
-  const pending = interpret({ ...request, signal: controller.signal });
+  const { card, states } = readWithRecovery(request, controller);
   await retry.promise;
+  assert.equal(card.pending, false);
+  assert.equal(card.recovering, true);
   controller.abort();
-  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, true);
+  assert.equal(card.recovering, false);
+  assert.equal(card.translation, turn.translation);
+  assert.equal(card.addressed, true);
+  assert.equal(card.reply.ja, reply.ja);
+  assert.equal(states.length, 1);
   assert.equal(fetch.mock.callCount(), 2);
 });
 

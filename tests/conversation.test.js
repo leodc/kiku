@@ -3,7 +3,7 @@ import test from 'node:test';
 import { conversation } from '../extension/lib/conversation.js';
 
 function setup(target = 'en') {
-  const calls = [], previews = [], selections = [], changes = [];
+  const calls = [], previews = [], recoveries = [], selections = [], changes = [];
   const controller = new AbortController();
   const chat = conversation({
     options: { target, context: 'APP-1 is still under review.' },
@@ -11,9 +11,10 @@ function setup(target = 'en') {
     onChange(turn) { changes.push(turn.text); },
     onSelect(turn) { selections.push(turn?.text ?? null); },
     preview: input => new Promise((resolve, reject) => previews.push({ input, resolve, reject })),
+    recover: input => new Promise((resolve, reject) => recoveries.push({ input, resolve, reject })),
     translate: input => new Promise((resolve, reject) => calls.push({ input, resolve, reject })),
   });
-  return { chat, calls, previews, selections, changes, controller };
+  return { chat, calls, previews, recoveries, selections, changes, controller };
 }
 const addressed = { translation: 'Question', reply: { es: 'Respuesta' }, addressed: true };
 const other = { translation: 'Comment', reply: null, addressed: false };
@@ -106,6 +107,23 @@ test('requesting a reply preserves the caption, language, classification and rea
     assert.equal(turn[key], caption[key]);
   }
   assert.deepEqual(turn.reply, addressed.reply);
+});
+
+test('a late pronunciation never reopens a dismissed or superseded suggestion', async () => {
+  const { chat, calls, recoveries, selections } = setup();
+  const first = chat.add('First');
+  const second = chat.add('Second');
+  for (const call of calls) call.resolve({ ...addressed, reply: { ja: 'はい。', en: 'Yes.', romaji: '' } });
+  await Promise.resolve();
+  assert.ok(first.recovering && second.recovering);
+  recoveries[0].resolve('Hai.');
+  await Promise.resolve();
+  assert.equal(first.reply.romaji, 'Hai.');
+  chat.dismiss();
+  recoveries[1].resolve('Hai.');
+  await Promise.resolve();
+  assert.equal(second.reply.romaji, 'Hai.');
+  assert.deepEqual(selections, ['First', 'Second', null]);
 });
 
 test('caption previews stay separate from final text, archive data and suggestions', async () => {

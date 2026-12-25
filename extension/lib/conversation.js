@@ -1,4 +1,4 @@
-import { interpret, interpretPreview } from './interpret.js';
+import { interpret, interpretPreview, recoverReading } from './interpret.js';
 import { joinSpeech } from './transcription.js';
 import { speakerNumber } from './meet-speakers.js';
 
@@ -9,13 +9,41 @@ const previewInterval = 900;
 // Keep the transcript in speech order while translations run concurrently.
 // A late completion must never replace a newer question or a manual selection.
 export function conversation({
-  options, signal, onChange, onSelect, translate = interpret, preview = interpretPreview,
+  options, signal, onChange, onSelect, translate = interpret, preview = interpretPreview, recover = recoverReading,
 }) {
   const video = options.source === 'video';
   const history = [];
+  const recovering = new Set();
   let sequence = 0;
   let selectedThrough = 0;
+  let selected;
   let draft;
+
+  function showReply(turn) {
+    selected = turn;
+    onSelect(turn);
+  }
+
+  async function restoreReading(turn) {
+    const { reply } = turn;
+    recovering.add(turn);
+    let reading;
+    try {
+      reading = await recover({
+        apiKey: options.apiKey, ja: reply.ja, meaning: reply[options.target ?? 'es'], signal,
+      });
+    } catch {
+      // The caption and Japanese answer are still usable if this optional request fails.
+    }
+    recovering.delete(turn);
+    if (signal.aborted) return;
+    turn.recovering = false;
+    if (reading) {
+      reply.romaji = reading;
+      onChange(turn);
+    }
+    if (selected === turn) onSelect(turn);
+  }
 
   function showPreview(turn, text, complete) {
     if (!text || text === turn.preview) return;
@@ -46,9 +74,10 @@ export function conversation({
       // A suggestion must never reclassify or retranslate a completed turn.
       if (force) turn.reply = result.reply;
       else Object.assign(turn, result);
+      turn.recovering = !video && Boolean(turn.reply?.ja && !turn.reply.romaji);
       if (!video && turn.reply && order >= selectedThrough) {
         selectedThrough = order;
-        onSelect(turn);
+        showReply(turn);
       }
     } catch (error) {
       if (!signal.aborted) turn.error = error.message;
@@ -58,6 +87,7 @@ export function conversation({
       turn.pending = false;
       if (!signal.aborted) onChange(turn);
     }
+    if (turn.recovering && !signal.aborted) restoreReading(turn);
   }
 
   function commit(turn) {
@@ -116,6 +146,9 @@ export function conversation({
   }
 
   signal.addEventListener('abort', () => {
+    for (const turn of recovering) turn.recovering = false;
+    if (recovering.has(selected)) onSelect(selected);
+    recovering.clear();
     if (!draft) return;
     const { turn } = draft;
     cancelDraft();
@@ -175,14 +208,14 @@ export function conversation({
 
   function dismiss() {
     selectedThrough = ++sequence;
-    onSelect(null);
+    showReply(null);
   }
 
   function select(turn) {
     if (turn.pending || (video && !turn.error)) return;
     if (turn.reply) {
       selectedThrough = ++sequence;
-      onSelect(turn);
+      showReply(turn);
     } else if (!signal.aborted) {
       return run(turn, true);
     }
