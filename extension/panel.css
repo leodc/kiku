@@ -40,7 +40,6 @@ button, .link, .row, header, .wordmark, #tools, #controls, .languages, .language
 }
 button, .link { justify-content: center; font-weight: 650; transition: background .15s, color .15s; }
 button:disabled { cursor: wait; opacity: .6; }
-button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 3px solid #4065a4; outline-offset: 2px; }
 button:active:not(:disabled) { transform: translateY(1px); }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; flex: none; }
 h1, h2 { letter-spacing: -.045em; font-weight: 750; }
@@ -103,13 +102,6 @@ header { padding: 0 var(--pad); height: clamp(57px, 8dvh, 74px); flex: none; }
   font: inherit; border: 0; color: inherit; background: transparent; border-radius: 9px;
 }
 .choice select:hover { background: var(--light); }
-@media (forced-colors: none) {
-  .choice select:focus-visible { outline: none; }
-  .choice:has(select:focus-visible:not(.pointer-focus))::after {
-    content: ""; position: absolute; inset: auto 7px 1px 8px; height: 2px;
-    background: var(--muted); border-radius: 2px; pointer-events: none;
-  }
-}
 .choice svg, #meeting-fields summary > svg:last-child { width: 16px; height: 16px; stroke-width: 2; }
 .choice svg { position: absolute; right: 3px; pointer-events: none; }
 .processing .choice { margin-left: auto; }
@@ -147,7 +139,7 @@ input { height: 100%; }
 textarea { display: block; height: clamp(55px, 7dvh, 90px); line-height: 1.5; padding: 0 13px; resize: vertical; min-height: 55px; }
 .notes-wrap { padding: 10px 0 7px; }
 input::placeholder, textarea::placeholder { color: #757f90; opacity: 1; }
-.input-wrap:focus-within, .notes-wrap:focus-within { border-color: #9c9fac; box-shadow: 0 0 0 3px #19263b0e; }
+.input-wrap:has(input:focus), .notes-wrap:focus-within { border-color: #9c9fac; box-shadow: 0 0 0 3px #19263b0e; }
 .counter { display: block; color: var(--muted); text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; padding-right: 12px; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 12px; gap: 5px; line-height: 1.4; }
 .hint svg { width: 14px; height: 14px; }
@@ -309,7 +301,6 @@ dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
 }
 #settings-dialog fieldset label:hover { background: #f9f9fb; }
 #settings-dialog fieldset label:has(:checked) { border-color: #ed8e76; background: #fff5ee; }
-#settings-dialog fieldset label:has(:focus-visible) { outline: 2px solid #4065a4; outline-offset: 1px; }
 #conversation-settings label { flex: 1; margin-bottom: 0; }
 #settings-dialog input:is([type=radio], [type=checkbox]) { margin: 2px 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
 #save-settings { height: 44px; }
@@ -352,7 +343,7 @@ dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
   display: flex; align-items: center; gap: 6px;
   padding: 5px; border: 1px solid var(--line); border-radius: 14px;
 }
-.translate-row:focus-within { border-color: #9c9fac; box-shadow: 0 0 0 3px #19263b0e; }
+.translate-row:has(textarea:focus) { border-color: #9c9fac; box-shadow: 0 0 0 3px #19263b0e; }
 #translate-input {
   flex: 1; padding: 0 2px; resize: none; field-sizing: content;
   height: auto; min-height: 1.5em; max-height: 3em; scrollbar-width: thin;
@@ -438,4 +429,19 @@ dialog h3 + p { font-size: 15px; color: var(--ink); margin-top: 4px; }
 }
 @media (max-height: 550px) {
   #translate-output:not(:empty), #translate-error { max-height: 55px; }
+}
+
+/* Keep keyboard focus inside the control, including in dialogs and the live feed. */
+@media (forced-colors: none) {
+  :is(button, select, summary, a, [tabindex]):focus-visible { outline: none; }
+  body:not(.pointer-focus) :is(#panel, dialog) :is(button, select, summary, a, [tabindex]):focus-visible,
+  body:not(.pointer-focus) :is(#panel, dialog) label:has(input:is([type=checkbox], [type=radio]):focus-visible) {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-size: calc(100% - 14px) 2px;
+    background-position: center bottom 2px;
+    background-repeat: no-repeat;
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }

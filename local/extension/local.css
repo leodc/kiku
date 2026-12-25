@@ -33,7 +33,6 @@ main { flex: 1; min-height: 0; }
 }
 button, select, textarea { font: inherit; color: inherit; border: 0; border-radius: 11px; background: white; }
 button, select { cursor: pointer; font-weight: 650; }
-:focus-visible { outline: 3px solid #436b99; outline-offset: 2px; }
 button { color: var(--rust); justify-content: center; padding: 6px 0; }
 button:hover { color: #842010; }
 button:disabled { cursor: default; opacity: .55; }
@@ -72,3 +71,17 @@ meter { width: 36%; }
 article { font-size: 17px; border-top: 1px solid #e9eaee; }
 #partial, .original { font-size: 14px; color: var(--muted); }
 #live:has(#original:not(:checked)) .original { display: none; }
+
+@media (forced-colors: none) {
+  :is(button, select, input, [tabindex]):focus-visible { outline: none; }
+  body:not(.pointer-focus) :is(button, select, [tabindex]):focus-visible,
+  body:not(.pointer-focus) label:has(input:focus-visible) {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-size: calc(100% - 14px) 2px;
+    background-position: center bottom 2px;
+    background-repeat: no-repeat;
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}

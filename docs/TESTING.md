@@ -20,7 +20,7 @@ Use the [offline demo](LOCAL.md#try-the-demo-first) to try local translation wit
 
 Load Kiku in a temporary Chrome profile so your own aliases and history stay intact.
 
-Click the **Processing** selector and choose an option with the mouse. Check that no outline remains. Use **Tab** to return to the selector and check for an underline. In forced colors mode, expect a system outline instead.
+In both editions, click buttons and change modes and languages with the mouse. Check that no focus ring stays around the controls. Use **Tab** to navigate setup, dialogs and the text translator. The focused control should have an underline. In forced colors mode, expect a system outline instead.
 
 1. Choose **Meeting** and **OpenAI · Cloud**. Check that **Meeting details** starts collapsed with **Optional**. Click the gear to open **Settings**. Verify that **Save meeting history** is off. Enter a name and click **Save changes**. Check for **Names**, then expand the section and verify the saved name.
 2. Add temporary notes and check for **Names & notes**. Clear the name and check for **Notes**. Enter a temporary name and collapse the section. Switch to **Video** and verify that **Meeting details** and **History** disappear. Switch back to **Meeting**, expand the section and check that your draft is intact. Click **Use my profile** to restore the default name.

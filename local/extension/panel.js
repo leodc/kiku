@@ -187,6 +187,9 @@ byId('manual').onsubmit = async event => {
   }
 };
 
+// Native selects can match :focus-visible after a click.
+document.addEventListener('pointerdown', () => document.body.classList.add('pointer-focus'), true);
+document.addEventListener('keydown', () => document.body.classList.remove('pointer-focus'), true);
 window.addEventListener('pagehide', () => {
   resetTranslation(true);
   stop();

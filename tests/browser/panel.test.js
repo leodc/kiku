@@ -87,25 +87,42 @@ test('the English setup starts empty and offers Meeting and Video', async t => {
   assert.equal(await page.innerText('.languages > span'), 'Auto-detect');
 });
 
-test('setup selects reserve the underline for keyboard focus and keep a high-contrast outline', async t => {
+test('buttons and selects underline keyboard focus only and keep the system outline in forced colors', async t => {
   const page = await openPanel(t);
-  const focusStyle = selector => page.locator(selector).evaluate(el => ({
-    focused: document.activeElement === el,
-    outline: getComputedStyle(el).outlineStyle !== 'none',
-    underline: getComputedStyle(el.parentElement, '::after').content !== 'none',
-  }));
-  await page.click('#provider');
-  assert.deepEqual(await focusStyle('#provider'), { focused: true, outline: false, underline: false });
-  await page.keyboard.press('Escape');
-  await page.selectOption('#provider', 'local');
-  await page.focus('#source');
-  for (const selector of ['#provider', '#local-language']) {
-    await page.keyboard.press('Tab');
-    assert.deepEqual(await focusStyle(selector), { focused: true, outline: false, underline: true });
+  async function checkFocus(selector, indicator) {
+    const actual = await page.locator(selector).evaluate(el => ({
+      focused: document.activeElement === el,
+      outline: getComputedStyle(el).outlineStyle !== 'none',
+      underline: getComputedStyle(el).backgroundImage.includes('linear-gradient('),
+    }));
+    assert.deepEqual(actual, { focused: true, outline: indicator === 'outline', underline: indicator === 'underline' }, selector);
   }
+  await page.selectOption('#source', 'video');
+  await page.selectOption('#provider', 'local');
+  for (const selector of ['#source', '#provider', '#en']) {
+    await page.click(selector);
+    await checkFocus(selector, 'none');
+    await page.keyboard.press('Escape');
+  }
+  await page.focus('#provider');
+  await page.keyboard.press('Shift+Tab');
+  await checkFocus('#source', 'underline');
+  for (const selector of ['#provider', '#local-language', '#es', '#en']) {
+    await page.keyboard.press('Tab');
+    await checkFocus(selector, 'underline');
+  }
+  await page.click('#local-guide');
+  await checkFocus('#helper-setup .close', 'none');
+  await page.keyboard.press('Escape');
+  await checkFocus('#local-guide', 'underline');
+  await page.click('#translate-open');
+  await page.keyboard.press('Shift+Tab');
+  await checkFocus('#translate-target', 'underline');
   await page.emulateMedia({ forcedColors: 'active' });
   await page.keyboard.press('Shift+Tab');
-  assert.deepEqual(await focusStyle('#provider'), { focused: true, outline: true, underline: false });
+  await checkFocus('#translate-source', 'outline');
+  await page.keyboard.press('Escape');
+  await checkFocus('#translate-open', 'outline');
 });
 
 test('sensitive fields opt out of spelling services and form history', async t => {

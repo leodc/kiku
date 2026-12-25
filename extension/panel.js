@@ -582,11 +582,9 @@ async function initialize() {
     toast('This draft will be lost when you close the panel.');
   }
   byId('source').onchange = changeSource;
-  // Chrome can keep :focus-visible on a native select after a mouse click.
-  for (const choice of [provider, spoken]) {
-    choice.onpointerdown = () => choice.classList.add('pointer-focus');
-    choice.onblur = choice.onkeydown = () => choice.classList.remove('pointer-focus');
-  }
+  // Native selects and dialog buttons can match :focus-visible after a click.
+  document.addEventListener('pointerdown', () => document.body.classList.add('pointer-focus'), true);
+  document.addEventListener('keydown', () => document.body.classList.remove('pointer-focus'), true);
   byId('install-command').textContent = 'npm run local:install -- ' + chrome.runtime.id;
   byId('local-original').onchange = () => {
     const follow = nearBottom();
