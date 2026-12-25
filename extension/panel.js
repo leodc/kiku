@@ -261,6 +261,17 @@ function renderTurn(turn) {
     return;
   }
   if (!local) archive.track(turn);
+  // Keep the streaming feed navigable. Only a validated caption should be
+  // announced, once, including when a reply or reading is added later.
+  if (turn.translation && !turn.announced) {
+    const log = byId('announcements');
+    const entry = document.createElement('p');
+    entry.lang = target;
+    entry.textContent = turn.translation;
+    log.append(entry);
+    if (log.childElementCount > 5) log.firstElementChild.remove();
+    turn.announced = true;
+  }
   const follow = nearBottom();
   byId('waiting').hidden = true;
   if (!turn.element) {
@@ -390,6 +401,7 @@ function reset(message, keepTypedText = false) {
   byId('controls').hidden = byId('meeting').hidden = true;
   byId('tools').hidden = byId('setup').hidden = false;
   byId('turns').replaceChildren();
+  byId('announcements').replaceChildren();
   byId('feed-title').textContent = 'Conversation';
   byId('feed-title').removeAttribute('title');
   byId('origin').textContent = 'Tab audio only';
@@ -568,6 +580,7 @@ function clearPanel() {
   spoken.value = 'ja';
   byId('local-original').checked = true;
   setProvider('openai');
+  byId('forget-confirm').close();
   byId('info').close();
   byId('helper-setup').close();
 }
@@ -576,7 +589,10 @@ async function initialize() {
   try {
     await protectStorage();
   } catch {
-    alertUser('Kiku couldn’t restrict access to Chrome storage. Reload the extension to try again.');
+    byId('panel').inert = byId('panel').hidden = true;
+    byId('storage-failure').hidden = document.body.inert = false;
+    byId('retry-storage').onclick = () => location.reload();
+    byId('retry-storage').focus();
     return;
   }
   try {
@@ -655,12 +671,19 @@ async function initialize() {
   byId('local-guide').onclick = () => byId('helper-setup').showModal();
   for (const close of document.querySelectorAll('dialog .close')) close.onclick = () => close.closest('dialog').close();
   byId('context').onclick = showDetails;
-  byId('forget').onclick = async () => {
+  const confirmation = byId('forget-confirm');
+  byId('forget').onclick = () => confirmation.showModal();
+  byId('confirm-forget').onclick = async () => {
+    if (!confirmation.open) return;
+    confirmation.close();
+    byId('forget').disabled = true;
     try {
       await settings.forget(archive.clear);
     } catch {
       byId('info').close();
       return alertUser('Kiku couldn’t clear all your data. Please try again.');
+    } finally {
+      byId('forget').disabled = false;
     }
     toast('Kiku data cleared in all windows');
   };

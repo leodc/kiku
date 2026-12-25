@@ -240,6 +240,12 @@ test('a stale panel cannot restore a removed key and Clear my data clears all pa
   await second.waitForSelector('#key-status[data-configured=true]');
   await first.click('#help');
   await first.click('#forget');
+  assert.ok(await first.locator('#forget-confirm .close').evaluate(el => el === document.activeElement));
+  await first.keyboard.press('Escape');
+  await first.waitForSelector('#forget-confirm', { state: 'hidden' });
+  assert.ok(await hasSavedKey(second));
+  await first.click('#forget');
+  await first.click('#confirm-forget');
   await first.waitForSelector('#info', { state: 'hidden' });
   await second.waitForSelector('#key-status[data-configured=false]');
   assert.equal(await hasSavedKey(second), false);
@@ -353,6 +359,7 @@ test('Video isolates the meeting profile and forget clears all settings', async 
   await page.click('#settings-dialog .close');
   await page.click('#help');
   await page.click('#forget');
+  await page.click('#confirm-forget');
   await page.waitForSelector('#info', { state: 'hidden' });
   await reloadPanel(page);
   await checkCredential(page, false);
@@ -721,6 +728,7 @@ test('Clear my data purges every draft and closes sensitive views in other panel
   });
   await page.click('#help');
   await page.click('#forget');
+  await page.click('#confirm-forget');
   await second.waitForSelector('#translator', { state: 'hidden' });
   await checkCollapsedMeeting(second, 'Optional');
   assert.equal(await second.inputValue('#translate-input'), '');
@@ -759,6 +767,7 @@ test('a stale profile editor cannot enable history again or restore erased names
   assert.equal(saved.aliases, '');
   await page.click('#help');
   await page.click('#forget');
+  await page.click('#confirm-forget');
   await second.waitForSelector('#settings-dialog', { state: 'hidden' });
   assert.equal(await second.inputValue('#profile-name'), '');
   assert.equal(await second.inputValue('#key'), '');
@@ -799,6 +808,7 @@ test('new panels remember the selected processor without rerouting an open panel
   assert.equal(await first.inputValue('#translate-input'), 'ローカル');
   await second.click('#help');
   await second.click('#forget');
+  await second.click('#confirm-forget');
   await first.waitForFunction(() => !document.getElementById('translate-input').value);
   assert.ok(await second.evaluate(async () => !('processing' in await chrome.storage.local.get('processing'))));
   assert.deepEqual(await first.evaluate(() => chrome.storage.sync.get(null)), {});
@@ -955,4 +965,51 @@ test('a completed startup consumes overrides once and permits explicit reuse aft
   assert.equal(request.context, '');
   await page.click('#stop');
   assert.ok(await page.isHidden('#reuse-details'));
+});
+
+test('storage protection failure exposes only an accessible retry', async t => {
+  const page = await openPanel(t);
+  await page.addInitScript(() => {
+    if (sessionStorage.retrying) return;
+    sessionStorage.retrying = 'yes';
+    chrome.storage.local.setAccessLevel = async () => { throw new Error('synthetic failure'); };
+  });
+  await page.reload();
+  await page.waitForSelector('#storage-failure [role=alert]');
+  assert.ok(await page.isHidden('#panel'));
+  assert.ok(await page.evaluate(() => document.getElementById('panel').inert && !document.body.inert));
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'retry-storage');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !!document.getElementById('start').onclick);
+  assert.ok(await page.isVisible('#start'));
+});
+
+test('the live announcement log receives final captions once and Stop removes partial originals', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await page.check('#show-japanese');
+  await saveSettings(page);
+  await simulateSession(page);
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  await page.evaluate(() => {
+    const { send } = window.probe;
+    send(1, 'input_audio_buffer.committed');
+    send(1, 'conversation.item.input_audio_transcription.delta', { delta: '途中' });
+  });
+  await page.waitForSelector('#turns .original');
+  assert.equal(await page.locator('#announcements p').count(), 0);
+  await page.evaluate(() => window.probe.complete(1));
+  await page.waitForSelector('#announcements p', { state: 'attached' });
+  await page.evaluate(() => {
+    window.probe.send(2, 'input_audio_buffer.committed');
+    window.probe.send(2, 'conversation.item.input_audio_transcription.delta', { delta: '未完' });
+  });
+  await page.waitForSelector('#turns article:nth-child(2)');
+  await page.click('#stop');
+  assert.deepEqual(await page.locator('#announcements p').allTextContents(), ['Hello']);
+  assert.deepEqual(await page.locator('#turns .original').allTextContents(), ['こんにちは。']);
+  await page.click('#back');
+  assert.equal(await page.textContent('#announcements'), '');
 });

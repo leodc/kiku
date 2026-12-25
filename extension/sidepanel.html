@@ -42,6 +42,10 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
   </svg>
+  <section id="storage-failure" hidden>
+    <p class="error" role="alert">Kiku couldn’t restrict access to Chrome storage. Your settings haven’t been loaded.</p>
+    <button class="primary" id="retry-storage">Try again</button>
+  </section>
   <main id="panel">
     <header>
       <div class="wordmark"><img src="assets/mark.svg" width="31" height="31" alt="">Kiku</div>
@@ -146,7 +150,7 @@
         <label id="local-display" hidden><input type="checkbox" id="local-original" checked> Original</label>
         <button id="context" class="link"><svg><use href="#i-notes"/></svg>Context</button>
       </div>
-      <div id="feed" tabindex="0" role="log" aria-label="Translations">
+      <div id="feed" tabindex="0" role="region" aria-label="Translations">
         <div id="waiting">
           <div class="wave"><svg><use href="#i-wave"/></svg></div>
           <h2>Waiting for audio</h2>
@@ -156,6 +160,7 @@
         <p id="partial" lang="" dir="auto" hidden></p>
         <p id="listening" hidden>Transcribing…</p>
       </div>
+      <div id="announcements" role="log" aria-label="Completed captions" aria-relevant="additions"></div>
       <div class="feed-anchor"><button id="latest" class="pill" hidden>Jump to latest ↓</button></div>
       <div id="suggestion" hidden>
         <div class="row">
@@ -326,8 +331,16 @@
     <code id="install-command"></code>
     <p>Allow Chrome to communicate with the helper when prompted. If the helper is unavailable, Kiku stops.</p>
   </dialog>
-  <dialog id="info">
-    <div class="row"><h2>How to use Kiku</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <dialog id="forget-confirm" aria-labelledby="forget-title" aria-describedby="forget-description">
+    <h2 id="forget-title">Clear all Kiku data?</h2>
+    <p id="forget-description">This stops sessions in every Kiku window in this Chrome profile and permanently deletes your key, settings, drafts and meeting history.</p>
+    <div class="row">
+      <button class="pill close" autofocus>Cancel</button>
+      <button class="pill" id="confirm-forget">Clear my data</button>
+    </div>
+  </dialog>
+  <dialog id="info" aria-labelledby="info-title">
+    <div class="row"><h2 id="info-title">How to use Kiku</h2><button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <p>Click the Kiku fox on the tab you want to hear. Choose <b>Meeting</b> or <b>Video</b>, then choose <b>Processing</b>. The choice applies to captions and typed text. Stop listening before changing it.</p>
     <p><b>Local · Mac</b> uses installed Apple models. Open <b>Mac helper</b> at the bottom for setup. Pick Japanese or English as the spoken language. Stop clears the captions. No key or cloud fallback is used.</p>
     <p><b>OpenAI · Cloud</b> sends tab audio and text to OpenAI. Add your API key in Settings. API charges apply. The following features describe OpenAI processing.</p>
