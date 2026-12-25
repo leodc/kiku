@@ -10,6 +10,7 @@ const from = byId('from');
 const to = byId('to');
 let source = 'meet';
 let listening, typing;
+let textPair;
 
 function show(view, error = '') {
   for (const id of ['setup', 'live', 'manual']) byId(id).hidden = id !== view;
@@ -118,6 +119,7 @@ byId('latest').onclick = scrollDown;
 feed.onscroll = () => { byId('latest').hidden = atBottom(); };
 
 function resetTranslation(clear = false) {
+  textPair = [from.value, to.value];
   typing?.abort();
   typing = undefined;
   if (clear) text.value = '';
@@ -153,10 +155,7 @@ byId('swap').onclick = () => {
 };
 for (const field of [from, to]) {
   field.onchange = () => {
-    if (from.value === to.value) {
-      const other = field === from ? to : from;
-      other.value = field.value === 'ja' ? 'es' : 'ja';
-    }
+    if (from.value === to.value) [to.value, from.value] = textPair;
     resetTranslation();
   };
 }

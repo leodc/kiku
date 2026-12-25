@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openMeeting } from './helper.js';
+import { checkLocalLanguageSwaps, openMeeting } from './helper.js';
 
 async function openTranslator(t) {
   const { panel } = await openMeeting(t);
@@ -129,6 +129,16 @@ test('Local follows the reversed caption languages until a manual choice or draf
     video: ['es', 'ja'], speech: ['es', 'en'], englishOnly: ['en', 'ja'], manual: ['en', 'es'],
     draft: ['es', 'en', 'Hasta mañana'], reopened: ['en', 'ja', ''], jobs: [], requests: [],
   });
+});
+
+test('Local swaps the typed language pair when either selector matches the other', async t => {
+  const panel = await openTranslator(t);
+  await panel(() => {
+    select('provider', 'local');
+    get('translate-open').click();
+  });
+  await checkLocalLanguageSwaps(panel, 'translate-source', 'translate-target');
+  assert.equal(await panel(() => probe.permissions.length + probe.jobs.length + probe.requests.length), 0);
 });
 
 test('a denied or cancelled permission request never forwards the local text', async t => {

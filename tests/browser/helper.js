@@ -95,6 +95,27 @@ export async function openMeeting(t) {
   return { meet: page, panel };
 }
 
+export async function checkLocalLanguageSwaps(panel, sourceId, targetId) {
+  const pairs = [['es', 'en'], ['en', 'es'], ['en', 'ja'], ['ja', 'en'], ['ja', 'es'], ['es', 'ja']];
+  for (const [from, to] of pairs) {
+    const result = await panel((_, [sourceId, targetId, from, to]) => {
+      const source = document.getElementById(sourceId);
+      const target = document.getElementById(targetId);
+      const choose = (field, value) => {
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      choose(source, from);
+      choose(target, to);
+      choose(source, to);
+      const reversed = [source.value, target.value];
+      choose(target, to);
+      return [reversed, [source.value, target.value]];
+    }, [sourceId, targetId, from, to]);
+    assert.deepEqual(result, [[to, from], [from, to]], `Swap ${from} → ${to} from either selector`);
+  }
+}
+
 export async function playTone(page, volume) {
   await page.evaluate(async volume => {
     const audio = new AudioContext();

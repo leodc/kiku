@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { copyExtension } from '../../scripts/local-mac.mjs';
-import { openAudioTab } from './helper.js';
+import { checkLocalLanguageSwaps, openAudioTab } from './helper.js';
 
 async function localPanel(t, url) {
   const extension = mkdtempSync(join(tmpdir(), 'kiku-local-browser-'));
@@ -113,6 +113,13 @@ test('Local rejects the wrong mode, a missing model and loss of the Video helper
   assert.equal(result.network, 0);
   assert.match(result.error, /helper/);
   assert.ok(result.stopped);
+});
+
+test('Kiku Local swaps the typed language pair when either selector matches the other', async t => {
+  const panel = await localPanel(t, 'https://example.com/');
+  await panel(() => get('open-text').click());
+  await checkLocalLanguageSwaps(panel, 'from', 'to');
+  assert.equal(await panel(() => probe.connections + probe.network), 0);
 });
 
 test('Local translates typed text without capture, discards late results and clears on Back', async t => {

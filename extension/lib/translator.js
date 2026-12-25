@@ -19,11 +19,15 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal, loca
   const output = byId('translate-output');
   let pending;
   let edited = false;
+  let localPair;
 
   function refresh() {
     const local = isLocal();
-    // Once the user starts a reply, caption changes must leave its languages alone.
-    if (local && !edited) [source.value, target.value] = localDirection();
+    if (local) {
+      // Once the user starts a reply, caption changes must leave its languages alone.
+      if (!edited) [source.value, target.value] = localDirection();
+      localPair = [source.value, target.value];
+    }
     const ready = local || settings.configured;
     input.placeholder = local ? 'Type ' + source.selectedOptions[0].textContent + '…' :
       target.value === 'ja' ? 'Type a phrase…' : 'Type Japanese…';
@@ -126,10 +130,7 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal, loca
   for (const field of [source, target]) {
     field.onchange = () => {
       edited = true;
-      if (isLocal() && source.value === target.value) {
-        const other = field === source ? target : source;
-        other.value = field.value === 'ja' ? 'es' : 'ja';
-      }
+      if (isLocal() && source.value === target.value) [target.value, source.value] = localPair;
       invalidate();
       input.focus({ preventScroll: true });
     };
