@@ -121,8 +121,8 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
         break;
       case 'conversation.item.input_audio_transcription.delta':
         if (item.final !== undefined || !event.delta) return;
+        if (!item.commit && !item.text) item.quietSample = detector()?.quietSample();
         item.text += event.delta;
-        if (!item.commit && !unacknowledged.length) detector()?.noteSpeech();
         break;
       case 'conversation.item.input_audio_transcription.segment':
         if (!speaker || !event.text?.trim()) return;
@@ -139,6 +139,17 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
     if (event.event_id) item.events.add(event.event_id);
     item.speaker ??= speaker;
     items.set(id, item);
+
+    // A delta can belong to a buffer we already sent. Once its acknowledgement
+    // identifies that buffer, any remaining quiet speech needs its own commit.
+    if (!unacknowledged.length) {
+      for (const pending of items.values()) {
+        if (!pending.commit && pending.quietSample && pending.final === undefined) {
+          detector()?.noteSpeech(pending.quietSample);
+          break;
+        }
+      }
+    }
 
     while (commits.length && commits[0].final !== undefined) {
       const next = commits.shift();
@@ -276,12 +287,13 @@ function detectTurns(stream, context, channel, fail, video, events, getSpeaker) 
 
   return {
     speaker, snapshot,
+    quietSample: () => ({ time: context.currentTime, speaker: readSpeaker() }),
     // Transcription deltas lag behind the audio. A late word must not
     // restart the pause timer when the analyser already detected speech.
-    noteSpeech() {
+    noteSpeech(sample) {
       if (firstVoice === undefined) {
-        leader = readSpeaker();
-        noteSpeech();
+        leader = sample.speaker;
+        firstVoice = lastVoice = sample.time;
       }
     },
     stop() {

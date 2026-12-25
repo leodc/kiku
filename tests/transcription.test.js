@@ -180,6 +180,45 @@ const delta = 'conversation.item.input_audio_transcription.delta';
 const segment = 'conversation.item.input_audio_transcription.segment';
 const completed = 'conversation.item.input_audio_transcription.completed';
 
+test('quiet speech before a previous acknowledgement gets its own commit and original speaker', async t => {
+  const f = setup(t);
+  let speaker = 1;
+  const turns = [];
+  await f.start({
+    getSpeaker: () => speaker,
+    onItem: item => { if (item.final) turns.push([item.text, item.speaker]); },
+  });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  speaker = 2;
+  f.tick(0.5);
+  f.emit(delta, 'b', { delta: 'はい' });
+  speaker = 3;
+  f.tick(0.9);
+  assert.deepEqual(f.sent, ['input_audio_buffer.commit']);
+  f.emit(committed, 'a');
+  f.tick(0.95);
+  assert.deepEqual(f.sent, ['input_audio_buffer.commit', 'input_audio_buffer.commit']);
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: 'はい。' });
+  f.emit(completed, 'a', { transcript: 'いいですか？' });
+  assert.deepEqual(turns, [['いいですか？', 1], ['はい。', 2]]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a late delta for an already sent buffer never creates another commit', async t => {
+  const f = setup(t);
+  await f.start();
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.emit(delta, 'a', { delta: 'OK' });
+  f.emit(committed, 'a');
+  f.tick(1);
+  f.emit(completed, 'a', { transcript: 'OK.' });
+  f.tick(16);
+  assert.deepEqual(f.sent, ['input_audio_buffer.commit', 'input_audio_buffer.clear']);
+});
+
 test('speaker numbers follow the audio through delayed acknowledgements, replay and reordered finals', async t => {
   const f = setup(t);
   const items = [];
