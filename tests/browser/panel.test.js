@@ -1042,3 +1042,45 @@ test('Meeting can disable previews without losing final captions or changing Vid
   assert.deepEqual(await page.evaluate(() => window.probe.requests.map(r => r.text)), ['こんにちは。']);
   await page.click('#stop');
 });
+
+test('long sessions bound mounted cards and preserve earlier captions while new speech arrives', async t => {
+  const page = await openPanel(t);
+  await page.setViewportSize({ width: 345, height: 720 });
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await page.check('#show-japanese');
+  await saveSettings(page);
+  await simulateSession(page);
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  const send = (first, count) => page.evaluate(async ([first, count]) => {
+    const { send } = window.probe;
+    for (let id = first; id < first + count; id++) {
+      send(id, 'input_audio_buffer.committed');
+      send(id, 'conversation.item.input_audio_transcription.completed', { transcript: 'Turn ' + id + '.' });
+      if (id % 8 === 0 || id === first + count - 1) {
+        while (document.querySelector('#turns .pending')) await new Promise(requestAnimationFrame);
+      }
+    }
+  }, [first, count]);
+  await send(1, 160);
+  const cards = page.locator('#turns article');
+  assert.equal(await cards.count(), 150);
+  assert.equal(await cards.last().locator('.original').textContent(), 'Turn 160.');
+  await page.click('#earlier');
+  assert.equal(await cards.first().locator('.original').textContent(), 'Turn 1.');
+  await send(161, 3);
+  assert.equal(await cards.first().locator('.original').textContent(), 'Turn 1.');
+  assert.ok(await page.isVisible('#newer'));
+  await page.click('#latest');
+  assert.equal(await cards.last().locator('.original').textContent(), 'Turn 163.');
+  assert.equal(await cards.count(), 150);
+  await page.click('#stop');
+  await page.click('#earlier');
+  assert.equal(await cards.first().locator('.original').textContent(), 'Turn 1.');
+  assert.equal(await page.locator('#turns button:visible').count(), 0);
+  await page.click('#newer');
+  assert.equal(await cards.last().locator('.original').textContent(), 'Turn 163.');
+  await page.click('#back');
+  assert.equal(await cards.count(), 0);
+});

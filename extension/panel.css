@@ -194,6 +194,9 @@ article + article { border-top: 1px solid #e8eaef; }
 .translation.pending { color: var(--muted); font-size: 14px; }
 .translation.failed { font-size: 14px; color: var(--rust); }
 .feed-anchor { position: relative; }
+#earlier, #newer { width: 100%; min-height: 40px; }
+#newer { margin-bottom: 44px; }
+#newer:not([hidden]) ~ :is(#partial, #listening) { display: none; }
 #latest { position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%); background: white; white-space: nowrap; box-shadow: 0 2px 8px #19263b16; }
 #suggestion {
   background: #fff7ef; border: 1px solid #f4d7bf; border-radius: 16px; margin-top: 8px;

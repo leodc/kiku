@@ -13,6 +13,9 @@ import { prepare, replyLanguages } from './lib/local-engine.js';
 
 const byId = id => document.getElementById(id);
 const feed = byId('feed');
+const earlier = byId('earlier');
+const newer = byId('newer');
+const pageSize = 150;
 const status = byId('status');
 const notes = byId('notes');
 const aliases = byId('aliases');
@@ -227,6 +230,7 @@ function elapsed(start) {
 }
 
 function nearBottom() {
+  if (!newer.hidden) return false;
   // A scroll event from following the last caption may arrive after the footer
   // grows again. Only a change in position can mean the reader scrolled away.
   return feed.scrollTop === followedScrollTop || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 38;
@@ -255,9 +259,29 @@ function speakerBadge(number) {
   return badge;
 }
 
+// Cloud sessions retain text for review until Back. Keep only a window of
+// cards mounted and leave it in place when the reader scrolls into the past.
+function showPage(offset, align) {
+  const { items } = current;
+  const boundary = align === 'top' ? current.offset + pageSize : current.offset - 1;
+  for (const turn of items.slice(current.offset, current.offset + pageSize)) turn.element = null;
+  current.offset = Math.max(0, Math.min(offset, items.length - pageSize));
+  byId('turns').replaceChildren();
+  for (const turn of items.slice(current.offset, current.offset + pageSize)) drawTurn(turn);
+  earlier.hidden = !current.offset;
+  newer.hidden = current.offset + pageSize >= items.length;
+  feed.focus({ preventScroll: true });
+  if (align === 'latest') return scrollDown();
+  followedScrollTop = null;
+  items[boundary]?.element?.scrollIntoView({ block: align === 'top' ? 'start' : 'end' });
+  byId('latest').hidden = nearBottom();
+}
+
 function renderTurn(turn) {
   if (!turn.text) {
+    if (!local && current.items.at(-1) === turn) current.items.pop();
     turn.element?.remove();
+    newer.hidden = current.offset + pageSize >= current.items.length;
     showPartial('');
     return;
   }
@@ -275,11 +299,35 @@ function renderTurn(turn) {
   }
   const follow = nearBottom();
   byId('waiting').hidden = true;
+  if (!local && !turn.element) {
+    const { items } = current;
+    if (turn.position !== undefined) return; // Offscreen reply or late completion.
+    turn.position = items.length;
+    items.push(turn);
+    if (items.length > current.offset + pageSize) {
+      if (!follow) {
+        newer.hidden = byId('latest').hidden = false;
+        return;
+      }
+      const first = items[current.offset++];
+      first.element.remove();
+      first.element = null;
+      earlier.hidden = false;
+    }
+  }
+  drawTurn(turn);
+  if (follow) scrollDown();
+  else byId('latest').hidden = false;
+}
+
+function drawTurn(turn) {
   if (!turn.element) {
     const article = byId('turn').content.firstElementChild.cloneNode(true);
     article.querySelector('time').textContent = turn.time;
     if (!local) article.querySelector('button').onclick = () => current.chat.select(turn);
     turn.element = article;
+    turn.shownSpeaker = undefined;
+    if (turn === current.selection) article.classList.add('selected');
     byId('turns').append(article);
   }
   const article = turn.element;
@@ -299,31 +347,28 @@ function renderTurn(turn) {
   tag.hidden = !turn.addressed;
   tag.title = turn.reason || '';
   const output = article.querySelector('.translation');
-  const caption = turn.translation || turn.preview;
+  const stopped = current.controller.signal.aborted;
+  const caption = turn.translation || (!stopped && turn.preview);
   original.hidden = turn.text === caption;
   output.lang = caption ? target : 'en';
-  output.textContent = [caption, turn.error].filter(Boolean).join('\n') || 'Translating…';
+  output.textContent = [caption, turn.error].filter(Boolean).join('\n') ||
+    (stopped ? 'Translation canceled' : 'Translating…');
   output.classList.toggle('pending', !caption && turn.pending);
-  output.classList.toggle('streaming', Boolean(turn.preview));
+  output.classList.toggle('streaming', !stopped && Boolean(turn.preview));
   output.classList.toggle('failed', Boolean(turn.error));
   const action = article.querySelector('button');
   if (local) {
     action.remove();
     const turns = byId('turns');
     if (turns.childElementCount > 200) turns.firstElementChild.remove();
-    if (follow) scrollDown();
-    else byId('latest').hidden = false;
     return;
   }
   action.classList.toggle('has-reply', Boolean(turn.reply));
   action.disabled = turn.pending;
-  action.hidden = source === 'video' ? !turn.error :
-    (!turn.reply && current.controller.signal.aborted) || (!turn.translation && turn.pending);
+  action.hidden = stopped ? !turn.reply : source === 'video' ? !turn.error : !turn.translation && turn.pending;
   action.querySelector('span').textContent = turn.reply ? 'View reply' :
     turn.pending ? 'Thinking…' : turn.error ? 'Retry' : 'Suggest';
   action.title = action.querySelector('span').textContent;
-  if (follow) scrollDown();
-  else byId('latest').hidden = false;
 }
 
 function appendLine(container, field, value, recovering = false) {
@@ -364,12 +409,13 @@ function appendLine(container, field, value, recovering = false) {
 
 function selectTurn(turn) {
   const follow = nearBottom();
+  if (current) current.selection = turn;
   byId('turns').querySelector('.selected')?.classList.remove('selected');
   const suggestion = byId('suggestion');
   suggestion.hidden = !turn;
   byId('reply').replaceChildren();
   if (!turn) return;
-  turn.element.classList.add('selected');
+  turn.element?.classList.add('selected');
   for (const field of [target, 'romaji', 'ja']) {
     appendLine(byId('reply'), field, turn.reply[field], turn.recovering);
   }
@@ -402,6 +448,7 @@ function reset(message, keepTypedText = false) {
   byId('controls').hidden = byId('meeting').hidden = true;
   byId('tools').hidden = byId('setup').hidden = false;
   byId('turns').replaceChildren();
+  earlier.hidden = newer.hidden = true;
   byId('announcements').replaceChildren();
   byId('feed-title').textContent = 'Conversation';
   byId('feed-title').removeAttribute('title');
@@ -537,7 +584,7 @@ async function start() {
   if (!local && !settings.configured) return settings.open(true);
   alertUser('');
   const video = source === 'video';
-  const session = current = { controller: new AbortController() };
+  const session = current = { controller: new AbortController(), items: [], offset: 0 };
   const { signal } = session.controller;
   provider.disabled = true;
   byId('tools').hidden = byId('setup').hidden = true;
@@ -703,7 +750,12 @@ async function initialize() {
     byId('meeting-fields').open = true;
     notes.focus();
   };
-  byId('latest').onclick = scrollDown;
+  earlier.onclick = () => showPage(current.offset - pageSize, 'bottom');
+  newer.onclick = () => showPage(current.offset + pageSize, 'top');
+  byId('latest').onclick = () => {
+    if (!newer.hidden) showPage(current.items.length, 'latest');
+    else scrollDown();
+  };
   feed.onscroll = () => {
     const follow = nearBottom();
     followedScrollTop = follow ? feed.scrollTop : null;
