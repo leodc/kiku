@@ -12,8 +12,8 @@ Use the [offline demo](LOCAL.md#try-the-demo-first) to try local translation wit
 ## Check both providers offline
 
 1. Run `npm run local:build` and `npm run local:demo -- --combined` on a supported Mac. Check the initial OpenAI label. Leave the key empty.
-2. Choose **Video → Processing → Local · Mac**. Click **Mac helper** in the lower left. Check that **Set up the Mac helper** shows the install command with this extension’s ID. Close the dialog. Open **Translate** in the lower right, check the provider, submit non-confidential Japanese text and deny the permission. Expect an error without capture or a change of provider.
-3. Retry and allow the helper. Check the Spanish result. Play the demo clips after clicking **Start translating** and waiting for the timer. Confirm the Local label stays visible and **Stop & clear** removes the captions.
+2. Choose **Video → Processing → Local · Mac**. Click **Mac helper** in the lower left. Check that **Set up the Mac helper** shows the install command with this extension’s ID. Close the dialog. With Japanese speech and Spanish captions, open **Translate** and check for **Spanish → Japanese**. Submit non-confidential Spanish text and deny the permission. Expect an error without capture or a change of provider.
+3. Retry and allow the helper. Check the Japanese result. Play the demo clips after clicking **Start translating** and waiting for the timer. Confirm that the captions are in Spanish, the Local label stays visible and **Stop & clear** removes the captions.
 4. Enter another test phrase and switch to OpenAI before submitting. Reopen **Translate**. Expect an empty box, the OpenAI notice and a prompt to add a key. Close the demo. The following live API checks use **OpenAI · Cloud**.
 
 ## Check your settings offline

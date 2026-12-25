@@ -1,5 +1,5 @@
 import { captureTab, inspectCaptureTab } from './lib/capture.js';
-import { prepare, translate } from './lib/local-engine.js';
+import { prepare, replyLanguages, translate } from './lib/local-engine.js';
 
 const byId = id => document.getElementById(id);
 const feed = byId('feed');
@@ -128,9 +128,7 @@ function resetTranslation(clear = false) {
 }
 
 byId('open-text').onclick = () => {
-  from.value = byId('input').value;
-  to.value = byId('target').value;
-  if (to.value === from.value) to.value = 'es';
+  [from.value, to.value] = replyLanguages(byId('input').value, byId('target').value);
   resetTranslation(true);
   text.focus();
 };

@@ -18,9 +18,11 @@ The demo opens Chrome for Testing with a temporary profile and native host regis
 1. Select **Video**, then **Processing → Local · Mac**. Choose **Japanese** and **Spanish**. OpenAI is unavailable in this offline demo.
 2. Click **Start translating** and allow Chrome to communicate with the helper. When the timer starts, play a sample on the test page. If there are no samples, choose a non-confidential local speech file. The first translation may take several seconds.
 3. Check the original words and the translated caption. Try a second phrase. **Stop & clear** releases the tab and clears all captions. Closing the test tab ends the demo and removes the temporary profile on normal exit.
-4. For a text-only check, choose **Translate**, select Japanese to Spanish, enter `本日はありがとうございます。` and press **Enter**. Close the translator to clear both input and output.
+4. For a text-only check, choose **Translate**. With Japanese speech and Spanish captions, it opens in **Spanish → Japanese**. Enter `¿Puedes repetirlo, por favor?` and press **Enter**. Close the translator to clear both input and output.
 
 Run `npm run local:demo` without the extra flag for **Kiku Local**. Click **Video → Start listening**, wait for **Listening** and play the clips. Try **Translate text → Insert sample → Translate** from setup.
+
+Both editions reverse the caption languages for typed replies. With English speech and English captions, the translator defaults to **English → Japanese**. In the combined panel, typing or choosing a text language keeps the current direction until you close the translator.
 
 The demo recognizes two optional [Common Voice 25.0 Japanese samples (CC0)](https://huggingface.co/datasets/FluidInference/cv-corpus-25.0-ja/blob/main/README.md) in `artifacts/kiku-local/samples/`. These files are local test inputs. They are excluded from Git and the extension. The demo never downloads them.
 

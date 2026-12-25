@@ -9,7 +9,7 @@ import { settingsMenu } from './lib/settings.js';
 import { captureTab, inspectCaptureTab } from './lib/capture.js';
 import { startTranscription } from './lib/transcription.js';
 import { conversation } from './lib/conversation.js';
-import { prepare } from './lib/local-engine.js';
+import { prepare, replyLanguages } from './lib/local-engine.js';
 
 const byId = id => document.getElementById(id);
 const feed = byId('feed');
@@ -54,7 +54,10 @@ const settings = settingsMenu({
 });
 
 const archive = meetingHistory({ settings, appendLine, toast, speakerBadge });
-const translator = textTranslator({ settings, appendLine, isLocal: () => local, allowLocal });
+const translator = textTranslator({
+  settings, appendLine, isLocal: () => local, allowLocal,
+  localDirection: () => replyLanguages(spoken.value, target),
+});
 
 // Request the optional permission directly from Start or a typed submission.
 async function allowLocal() {
@@ -183,6 +186,7 @@ function changeSource() {
 function setTarget(lang) {
   target = lang;
   for (const id of ['es', 'en']) byId(id).setAttribute('aria-pressed', id === lang);
+  if (local) translator.refresh();
 }
 
 function showDetails() {
@@ -599,7 +603,10 @@ async function initialize() {
     setProvider(provider.value);
     saveProcessing();
   };
-  spoken.onchange = saveProcessing;
+  spoken.onchange = () => {
+    translator.refresh();
+    saveProcessing();
+  };
   try {
     const { processing } = await chrome.storage.local.get('processing');
     spoken.value = processing?.language === 'en' ? 'en' : 'ja';

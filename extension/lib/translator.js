@@ -5,7 +5,7 @@ import { translate as translateLocal } from './local-engine.js';
 const byId = id => document.getElementById(id);
 
 // Typed text belongs to the footer and never becomes part of the meeting draft.
-export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
+export function textTranslator({ settings, appendLine, isLocal, allowLocal, localDirection }) {
   const section = byId('translator');
   const opener = byId('translate-open');
   const input = byId('translate-input');
@@ -18,9 +18,12 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
   const error = byId('translate-error');
   const output = byId('translate-output');
   let pending;
+  let edited = false;
 
   function refresh() {
     const local = isLocal();
+    // Once the user starts a reply, caption changes must leave its languages alone.
+    if (local && !edited) [source.value, target.value] = localDirection();
     const ready = local || settings.configured;
     input.placeholder = local ? 'Type ' + source.selectedOptions[0].textContent + '…' :
       target.value === 'ja' ? 'Type a phrase…' : 'Type Japanese…';
@@ -48,9 +51,9 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
     opener.hidden = false;
     opener.setAttribute('aria-expanded', 'false');
     input.value = '';
+    edited = false;
     source.hidden = !local;
-    source.value = 'ja';
-    target.value = local ? 'es' : 'ja';
+    target.value = 'ja';
     japanese.textContent = local ? 'Japanese' : 'Rōmaji';
     japanese.setAttribute('aria-label', local ? 'Japanese' : 'Japanese in rōmaji');
     byId('translate-provider').textContent = local ? 'Local · Mac' : 'OpenAI · API charges apply';
@@ -118,6 +121,7 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
   byId('translate-close').onclick = close;
   for (const field of [source, target]) {
     field.onchange = () => {
+      edited = true;
       if (isLocal() && source.value === target.value) {
         const other = field === source ? target : source;
         other.value = field.value === 'ja' ? 'es' : 'ja';
@@ -126,7 +130,10 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
       input.focus({ preventScroll: true });
     };
   }
-  input.oninput = invalidate;
+  input.oninput = () => {
+    edited = true;
+    invalidate();
+  };
   input.onkeydown = event => {
     if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
     event.preventDefault();
@@ -139,5 +146,5 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal }) {
   addKey.onclick = () => settings.open(true);
   window.addEventListener('pagehide', reset);
   reset();
-  return { keyChanged: invalidate, reset };
+  return { keyChanged: invalidate, reset, refresh };
 }

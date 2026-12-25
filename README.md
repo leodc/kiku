@@ -111,7 +111,7 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 
 Click **Translate** in the lower right. You can type during setup or while listening in Meeting or Video. Check the provider beside the language controls before pressing **Enter**.
 
-With **Local · Mac**, choose a source and target from Japanese, Spanish and English. Japanese output uses Japanese script. Text goes to the same helper as live captions.
+With **Local · Mac**, type in the language you read to reply in the language you hear. For Japanese audio with Spanish captions, **Translate** opens in **Spanish → Japanese**. Either language can be changed without affecting captions. Japanese output uses Japanese script. Text goes to the same helper as live captions.
 
 With **OpenAI · Cloud**, click **Add key** if needed and save it in **Settings**.
 

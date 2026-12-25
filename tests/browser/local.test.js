@@ -122,7 +122,7 @@ test('Local translates typed text without capture, discards late results and cle
     const stale = get('result').textContent;
     get('sample').click();
     get('submit').click();
-    probe.receive({ type: 'final', text: get('text').value, translation: 'La reunión empieza a las diez.' });
+    probe.receive({ type: 'final', text: get('text').value, translation: '本日の会議は十時から始まります。' });
     await until(() => get('result').textContent, 'manual result');
     const output = get('result').textContent;
     get('back').click();
@@ -132,8 +132,8 @@ test('Local translates typed text without capture, discards late results and cle
     };
   });
   assert.equal(result.stale, '');
-  assert.equal(result.output, 'La reunión empieza a las diez.');
-  assert.deepEqual(result.job, { type: 'translate', input: 'ja', target: 'es', text: '本日の会議は十時から始まります。' });
+  assert.equal(result.output, '本日の会議は十時から始まります。');
+  assert.deepEqual(result.job, { type: 'translate', input: 'es', target: 'ja', text: 'La reunión de hoy empieza a las diez.' });
   assert.equal(result.closed, 2);
   assert.equal(result.network + result.captures, 0);
   assert.ok(result.cleared);

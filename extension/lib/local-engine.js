@@ -11,6 +11,12 @@ const errors = {
 
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 
+// Type in the language you read and reply in the language you hear.
+// English transcription has no reverse pair, so offer Japanese replies.
+export function replyLanguages(spoken, captions) {
+  return [captions, spoken === captions ? 'ja' : spoken];
+}
+
 // A text request owns a short-lived port. A listening session keeps its
 // port after the handshake until the panel aborts or the helper fails.
 function request(message, signal, live) {
