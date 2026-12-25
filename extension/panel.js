@@ -49,7 +49,6 @@ const settings = settingsMenu({
     if (!profile.saveHistory) archive.end();
     byId('history-notice').hidden = local || source !== 'meet' || !profile.saveHistory;
     if (follow) scrollDown();
-    alertUser('');
   },
 });
 
@@ -364,11 +363,11 @@ function release() {
   clearInterval(current.timer);
 }
 
-function reset(message) {
+function reset(message, keepTypedText = false) {
   release();
   current = null;
   provider.disabled = false;
-  translator.reset();
+  if (!keepTypedText) translator.reset();
   byId('monitor').hidden = true;
   byId('quick-tools').hidden = false;
   byId('controls').hidden = byId('meeting').hidden = true;
@@ -387,7 +386,8 @@ function reset(message) {
 
 function finish(reason) {
   if (!current || current.controller.signal.aborted) return;
-  if (local || !current.started) return reset(reason);
+  if (!current.started) return reset(reason, true);
+  if (local) return reset(reason);
   release();
   showPartial('');
   setState('ended', 'Listening stopped');
@@ -421,6 +421,10 @@ function authenticated(request) {
 
 async function startOpenAI(session, interrupt) {
   const { signal } = session.controller;
+  // Bind Start to this tab before waiting for the shared credential lock.
+  const selected = await inspectCaptureTab(source);
+  signal.throwIfAborted();
+  if (selected.error) throw new Error(selected.error);
   const video = source === 'video';
   const options = {
     source, target,
@@ -446,7 +450,7 @@ async function startOpenAI(session, interrupt) {
     throw new Error('Remove the API key from meeting notes and aliases before starting.');
   }
   const { stream, audioContext, meetTab } = await captureTab({
-    source, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
+    source, expected: selected, signal, onEnd: interrupt, onLevel: level => { byId('level').value = level; },
     onMeetingTitle(value, room) {
       const heading = byId('feed-title');
       if (signal.aborted || heading.title) return;

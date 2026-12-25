@@ -803,3 +803,57 @@ test('new panels remember the selected processor without rerouting an open panel
   assert.ok(await second.evaluate(async () => !('processing' in await chrome.storage.local.get('processing'))));
   assert.deepEqual(await first.evaluate(() => chrome.storage.sync.get(null)), {});
 });
+
+test('OpenAI binds Start to the original tab and preserves unsent text after failed setup', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.click(meetingToggle);
+  await page.fill('#notes', 'Review the schedule');
+  await page.click('#translate-open');
+  await page.fill('#translate-input', 'Unsent draft');
+  const result = await page.evaluate(async () => {
+    const get = id => document.getElementById(id);
+    const tab = { id: 42, url: 'https://meet.google.com/abc-defg-hij', status: 'complete' };
+    let selected, attempts = 0;
+    chrome.tabs.query = async () => [selected];
+    chrome.tabCapture.getMediaStreamId = async () => { attempts++; return ''; };
+    const messages = [];
+    for (const change of [{ id: 101 }, { url: 'https://meet.google.com/xyz-abcd-xyz' }, { url: undefined }, null]) {
+      selected = tab;
+      let started;
+      await navigator.locks.request('kiku-credential', () => {
+        started = get('start').onclick();
+        selected = { ...tab, ...change };
+        if (!change) get('stop').click();
+      });
+      await started;
+      messages.push(get('alert').textContent);
+    }
+    return { attempts, messages };
+  });
+  assert.equal(result.attempts, 0);
+  assert.match(result.messages[0], /selected tab changed/);
+  assert.match(result.messages[1], /selected tab changed/);
+  assert.match(result.messages[2], /toolbar/);
+  assert.equal(result.messages[3], '');
+  assert.equal(await page.inputValue('#translate-input'), 'Unsent draft');
+  assert.equal(await page.inputValue('#notes'), 'Review the schedule');
+});
+
+test('a delayed settings refresh leaves unrelated startup errors visible', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.evaluate(async () => {
+    chrome.tabs.query = async () => [{ id: 5, url: 'https://example.com/', status: 'complete' }];
+    await document.getElementById('start').onclick();
+    const { profile } = await chrome.storage.local.get('profile');
+    await chrome.storage.local.set({ profile: { ...profile, id: crypto.randomUUID(), showJapanese: true } });
+  });
+  await page.waitForSelector('#panel.show-japanese');
+  assert.match(await page.innerText('#alert'), /Meet/);
+  assert.ok(await page.isVisible('#alert'));
+});
