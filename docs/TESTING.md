@@ -12,7 +12,7 @@ Use the [offline demo](LOCAL.md#try-the-demo-first) to try local translation wit
 ## Check both providers offline
 
 1. Run `npm run local:build` and `npm run local:demo -- --combined` on a supported Mac. Check the initial OpenAI label. Leave the key empty.
-2. Choose **Video → Processing → Local · Mac**. Check the provider in **Translate**, submit non-confidential Japanese text and deny the permission. Expect an error without capture or a change of provider.
+2. Choose **Video → Processing → Local · Mac**. Click **Mac helper** in the lower left. Check that **Set up the Mac helper** shows the install command with this extension’s ID. Close the dialog. Open **Translate** in the lower right, check the provider, submit non-confidential Japanese text and deny the permission. Expect an error without capture or a change of provider.
 3. Retry and allow the helper. Check the Spanish result. Play the demo clips after clicking **Start translating** and waiting for the timer. Confirm the Local label stays visible and **Stop & clear** removes the captions.
 4. Enter another test phrase and switch to OpenAI before submitting. Reopen **Translate**. Expect an empty box, the OpenAI notice and a prompt to add a key. Close the demo. The following live API checks use **OpenAI · Cloud**.
 
@@ -20,15 +20,15 @@ Use the [offline demo](LOCAL.md#try-the-demo-first) to try local translation wit
 
 Load Kiku in a temporary Chrome profile so your own aliases and history stay intact.
 
-1. Click the gear to open **Settings**. Enter a name and click **Save changes**. Select **Meeting** and check that the saved name appears.
-2. Override the name and add temporary meeting notes. Switch to **Video**. The name and notes fields should disappear. Switch back to **Meeting** and check that your draft is intact. Click **Use my profile** to restore the default name.
-3. Check that **Save meeting history** is off. Click **History** and verify the empty view. Open **History settings**, enable saving, save changes and reopen the panel. Check that the name and history selection persist. Turn saving back off after testing.
+1. Choose **Meeting** and **OpenAI · Cloud**. Check that **Meeting details** starts collapsed with **Optional**. Click the gear to open **Settings**. Verify that **Save meeting history** is off. Enter a name and click **Save changes**. Check for **Names**, then expand the section and verify the saved name.
+2. Add temporary notes and check for **Names & notes**. Clear the name and check for **Notes**. Enter a temporary name and collapse the section. Switch to **Video** and verify that **Meeting details** and **History** disappear. Switch back to **Meeting**, expand the section and check that your draft is intact. Click **Use my profile** to restore the default name.
+3. Click the **History** clock icon in the header and verify the empty view. Open **History settings**, enable saving, save changes and reopen the panel. Check that the name and history selection persist. Turn saving back off after testing.
 
 ## Check key storage offline
 
 Use a temporary Chrome profile and a dummy value such as `offline-test-token`. Keep audio capture and translation off.
 
-1. In **Settings**, verify that **Remember key on this device** is off. Enter the dummy value, save, then use **? → Update from folder → Reload Kiku**. Reopen Kiku and check that it asks for a key.
+1. With **OpenAI · Cloud** selected, click the key status in the lower left to open **Settings**. Verify that **Remember key on this device** is off. Enter the dummy value, save, then use **? → Update from folder → Reload Kiku**. Reopen Kiku and check that it asks for a key.
 2. Enter the dummy value and save again. Switch to **Video**, reopen **Settings**, leave the key field blank, check **Remember key on this device** and save.
 3. Reload Kiku, then restart Chrome. After each step, reopen the same installation. Check that the key remains configured and its value stays hidden.
 4. Uncheck the option and save. Verify that the key stays configured for this session. Reload Kiku and check that the key is gone.
@@ -99,7 +99,7 @@ The [observer tests](../tests/browser/speakers.test.js) and [live flow tests](..
 
 The [live integration tests](../tests/browser/live.test.js) exercise the Meeting flow with simulated speech and model responses. To check it during an authorized Google Meet call, follow [Your first meeting](../README.md#your-first-meeting).
 
-1. Get consent for processing and, if testing **History**, for saving the call. Enable saving before starting. Use the alias `Mina, ミナ` and the note `I added the new field last night.` Choose **Spanish** and click **Start listening**.
+1. Get consent for processing and, if testing **History**, for saving the call. Enable saving before starting. Under **Meeting details**, enter the alias `Mina, ミナ` and the note `I added the new field last night.` Collapse the section, choose **Spanish** and click **Start listening**. Open **Context** to verify that both details were included.
 2. Have another participant say 「昨日の午後、ええと、午後ではなく午前中に確認しました。」 with short hesitations. Check that the first words appear before the sentence ends and that the same card resolves the correction to the morning. Kiku hears the tab’s audio, so speaking into your own microphone alone will not exercise this path.
 3. After a two-second pause, have them ask 「ミナさん、新しい項目はもう追加しましたか？」. Look for a separate card with **For you?**. Verify the reply says the field was added last night. Copy **Rōmaji** into a blank local document and compare it with the pronunciation of the Japanese line. If the reply is 「昨日の夜、もう追加しました。」, expect a reading like “Kinō no yoru, mō tsuika shimashita.”
 4. Wait for the cursor to disappear. Stop listening and check that the correction took one entry and the question another. Repeat with **English** and check both the translation and the meaning of the suggested reply.

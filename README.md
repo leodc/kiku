@@ -27,14 +27,14 @@ Use desktop Chrome 116 or later in a regular window. For OpenAI, use a dedicated
 1. On [GitHub](https://github.com/leodc/kiku), click **Code → Download ZIP**. Extract the archive to a permanent folder. The [`extension/` folder](extension) is ready to load without a build step.
 2. If you prefer a packaged version, look for `Kiku-Chrome.zip` and `Kiku-Chrome.zip.sha256` under **Assets** on [GitHub Releases](https://github.com/leodc/kiku/releases). [Verify the download](docs/RELEASING.md#check-a-download) and extract it. The packaged ZIP has `manifest.json` at its root.
 3. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. See [Chrome’s installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
-4. Pin Kiku to the toolbar. For **Local · Mac**, [install the helper](docs/LOCAL.md#optional-installation-in-regular-chrome). For **OpenAI · Cloud**, open [Settings](#settings) and enter your API key.
+4. Pin Kiku to the toolbar. In the lower left of setup, click **Mac helper** for [local installation instructions](docs/LOCAL.md#optional-installation-in-regular-chrome) or the OpenAI key status to enter your key in [Settings](#settings). The shortcut follows your **Processing** choice.
 
 ## Your first meeting
 
 These steps cover **OpenAI · Cloud**. For local meetings and videos, [choose a spoken language and start the Mac helper](docs/LOCAL.md#optional-installation-in-regular-chrome).
 
 1. Wait for Meet to open a room URL such as `meet.google.com/abc-defg-hij`. On that tab, click the Kiku toolbar icon even if the panel is already open. This [grants access to the selected tab](https://developer.chrome.com/docs/extensions/reference/api/tabCapture).
-2. Select **Meeting** and choose **Spanish** or **English**. Review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
+2. Select **Meeting** and choose **Spanish** or **English**. Expand **Meeting details** to review your aliases and add [meeting notes](#prepare-your-meeting-notes). Ask participants for permission before clicking **Start listening**.
 3. Look for a cursor beside the first translated words. Kiku updates the same card as the speaker continues or corrects a detail. A sentence ending, sustained pause or change of speaker can start a new card. Only completed turns enter saved history.
 4. When someone asks you a question, look for **For you?** and a suggested reply based on your notes. You decide what to say.
 5. Click **Stop** when you finish. You can review the conversation until you click **Back to setup** or close the panel. Closing the panel also stops capture.
@@ -45,7 +45,7 @@ Numbers start over each time you start listening. Moving a tile preserves its nu
 
 Live previews can increase API usage. They include the current speech and up to four earlier turns. Kiku adds your aliases and notes for the final interpretation. See [how to check corrections and replies](docs/TESTING.md#check-meeting-replies).
 
-<img src="docs/setup.png" width="320" alt="Meeting mode with fields for aliases and notes"> <img src="docs/meeting.png" width="320" alt="A saved meeting with a suggested reply in Spanish, rōmaji and Japanese">
+<img src="docs/setup.png" width="320" alt="Google Meet setup with Meeting details collapsed and Start listening below"> <img src="docs/meeting.png" width="320" alt="A saved meeting with a suggested reply in Spanish, rōmaji and Japanese">
 
 ## Watch a video
 
@@ -100,7 +100,7 @@ Conversation and reply settings work independently. You can change them during a
 
 In **Settings**, turn on **Save meeting history** and click **Save changes** before starting a Google Meet call. This is off by default. Ask participants for permission before saving their conversation.
 
-- Open **History** to search meeting titles, transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
+- In **Meeting** with **OpenAI · Cloud**, click the **History** clock icon in the header to search meeting titles, transcripts, translations and suggested replies. Click a meeting to review it and expand **Suggested reply** to see the response. No API key is needed for review.
 - Kiku saves completed translations as they arrive, including the available meeting title, speaker numbers, original transcript, detected languages, available readings, timestamps and suggested replies. It excludes audio, standalone notes, API keys, video sessions and typed translations. Words from notes can appear in a suggested reply.
 - This Chrome profile keeps up to 20 meetings within 5 MiB. Kiku removes entries older than 30 days on the next history check. Very long meetings keep the most recent messages. Contents and default aliases are encrypted locally. Anyone using this unlocked Chrome profile can still read them.
 - Turn saving off to stop future saves. Select **Delete** inside a meeting, or **Clear history** in the list, to remove existing records. Both require confirmation.
@@ -109,7 +109,7 @@ In **Settings**, turn on **Save meeting history** and click **Save changes** bef
 
 ## Translate your own text
 
-Click **Translate** at the bottom of the panel. You can type during setup or while listening in Meeting or Video. Check the provider beside the language controls before pressing **Enter**.
+Click **Translate** in the lower right. You can type during setup or while listening in Meeting or Video. Check the provider beside the language controls before pressing **Enter**.
 
 With **Local · Mac**, choose a source and target from Japanese, Spanish and English. Japanese output uses Japanese script. Text goes to the same helper as live captions.
 
@@ -124,6 +124,8 @@ Each submission sends only your typed text and translation direction to the paid
 <img src="docs/translate.png" width="340" alt="A Japanese pronunciation and a short input below live Spanish captions">
 
 ## Prepare your meeting notes
+
+**Meeting details** appears only in **Meeting** with **OpenAI · Cloud**. It starts collapsed. The summary shows **Optional** when empty, or **Names**, **Notes** or **Names & notes** when filled in. Kiku sends those details to OpenAI for final translations and suggested replies even when the section is collapsed.
 
 In **Your name and aliases**, include the names people use to address you. In **Meeting context**, describe your responsibilities, progress and any blockers. Distinguish confirmed dates and decisions from open questions. Only include details you can share with OpenAI.
 
