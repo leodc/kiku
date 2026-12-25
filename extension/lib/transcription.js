@@ -205,10 +205,11 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
     const head = commits[0] ?? items.values().next().value;
     if (onItem && head?.text && head.final === undefined) {
       const text = redactPartial(head.text, apiKey);
-      const audio = head.commit ?? unacknowledged[0];
-      // An unknown speaker on a sealed buffer stays unknown, even when the
-      // active tile changes before the transcript arrives.
-      const speaker = (audio ? audio.speaker : detector()?.speaker()) ?? head.speaker;
+      // Until an acknowledgement identifies the buffer, the delta could be
+      // from the next speaker. Show its text without guessing a Meet number.
+      let speaker = head.speaker;
+      if (head.commit) speaker = head.commit.speaker ?? speaker;
+      else if (!unacknowledged.length) speaker = detector()?.speaker() ?? speaker;
       if (text && (text !== head.preview || speaker !== head.previewSpeaker)) {
         head.preview = text;
         head.previewSpeaker = speaker;

@@ -335,16 +335,14 @@ test('long sessions continue draining in order and ignore replays in the recent 
 test('quiet speech before a previous acknowledgement gets its own commit and original speaker', async t => {
   const f = setup(t);
   let speaker = 1;
-  const turns = [];
-  await f.start({
-    getSpeaker: () => speaker,
-    onItem: item => { if (item.final) turns.push([item.text, item.speaker]); },
-  });
+  const items = [];
+  await f.start({ getSpeaker: () => speaker, onItem: item => items.push(item) });
   f.tick(0, 0.1);
   f.tick(0.4);
   speaker = 2;
   f.tick(0.5);
   f.emit(delta, 'b', { delta: 'はい' });
+  assert.deepEqual(items, [{ id: 'b', text: 'はい', final: false, speaker: undefined }]);
   speaker = 3;
   f.tick(0.9);
   assert.deepEqual(f.sent, ['input_audio_buffer.commit']);
@@ -354,7 +352,8 @@ test('quiet speech before a previous acknowledgement gets its own commit and ori
   f.emit(committed, 'b');
   f.emit(completed, 'b', { transcript: 'はい。' });
   f.emit(completed, 'a', { transcript: 'いいですか？' });
-  assert.deepEqual(turns, [['いいですか？', 1], ['はい。', 2]]);
+  assert.deepEqual(items.filter(item => item.final).map(item => [item.text, item.speaker]),
+    [['いいですか？', 1], ['はい。', 2]]);
   assert.deepEqual(f.errors, []);
 });
 
@@ -383,14 +382,16 @@ test('speaker numbers follow the audio through delayed acknowledgements, replay 
   f.tick(0.9);
   speaker = 3;
   f.emit(delta, 'a', { delta: '昨日' });
+  assert.deepEqual(items, [{ id: 'a', text: '昨日', final: false, speaker: undefined }]);
   f.emit(committed, 'a');
+  assert.deepEqual(items.at(-1), { id: 'a', text: '昨日', final: false, speaker: 1 });
   f.emit(committed, 'a');
   f.emit(committed, 'b');
   f.emit(completed, 'b', { transcript: 'Got it.' });
   f.emit(completed, 'a', { transcript: '昨日です。' });
   f.emit(completed, 'a', { transcript: '昨日です。' });
   assert.deepEqual(items.map(({ text, speaker }) => [text, speaker]), [
-    ['昨日', 1], ['昨日です。', 1], ['Got it.', 2],
+    ['昨日', undefined], ['昨日', 1], ['昨日です。', 1], ['Got it.', 2],
   ]);
   assert.deepEqual(f.errors, []);
 });
