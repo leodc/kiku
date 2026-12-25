@@ -5,6 +5,9 @@ import { withProfile } from './session.js';
 import { InvalidEnvelopeError, seal, unseal } from './vault.js';
 
 const prefix = 'meeting:';
+const partPrefix = 'meeting-part:';
+const partKey = (id, part) => partPrefix + id + ':' + part;
+const partLength = 32;
 const maxMeetings = 20;
 const maxAge = 30 * 24 * 60 * 60 * 1000;
 // A small correction to the system clock must not erase the latest call.
@@ -88,11 +91,31 @@ const locked = action => navigator.locks.request('kiku-meeting-history', action)
 let lastSavedId;
 let nextExpiry = 0;
 
-async function restore(key, entry) {
+async function restore(key, entry, stored) {
   try {
     const data = await unseal(entry.payload, key + ':' + entry.startedAt);
+    if (!data || key !== prefix + data.id || entry.startedAt !== data.startedAt) return null;
+    const parts = [];
+    // Previous releases kept the whole meeting in one encrypted payload.
+    // New indexes bind the ordered parts to their exact encrypted versions.
+    if (Array.isArray(data.parts)) {
+      data.turns = [];
+      let previous = -1;
+      for (const pair of data.parts) {
+        if (!Array.isArray(pair)) return null;
+        const [number, iv] = pair;
+        if (!Number.isSafeInteger(number) || number <= previous) return null;
+        previous = number;
+        const name = partKey(data.id, number);
+        if (!stored[name] || stored[name].iv !== iv) return null;
+        const turns = await unseal(stored[name], name + ':' + data.startedAt);
+        if (!Array.isArray(turns) || !turns.length || turns.length > partLength) return null;
+        data.turns.push(...turns);
+        parts.push(name);
+      }
+    }
     const record = recordMeeting(data);
-    return record && key === prefix + record.id && entry.startedAt === record.startedAt ? record : null;
+    return record ? { record, parts } : null;
   } catch (error) {
     if (error instanceof InvalidEnvelopeError) return null;
     throw error;
@@ -100,24 +123,34 @@ async function restore(key, entry) {
 }
 
 async function readAndPrune() {
-  const entries = Object.entries(await chrome.storage.local.get(null))
+  const stored = await chrome.storage.local.get(null);
+  const entries = Object.entries(stored)
     .filter(([key]) => key.startsWith(prefix))
     .sort(([, a], [, b]) => b?.startedAt - a?.startedAt);
-  const keep = [], remove = [];
+  const keep = [];
+  // Unreferenced parts include interrupted truncations and evicted records.
+  const remove = new Set(Object.keys(stored).filter(key => key.startsWith(partPrefix)));
   const now = Date.now();
   let size = 0;
   for (const [key, entry] of entries) {
     const startedAt = entry?.startedAt;
     if (!recent(startedAt, now) || keep.length >= maxMeetings || size > maxBytes) {
-      remove.push(key);
+      remove.add(key);
       continue;
     }
-    const record = await restore(key, entry);
-    if (record) size += key.length + bytes(entry);
-    if (record && size <= maxBytes) keep.push(record);
-    else remove.push(key);
+    const saved = await restore(key, entry, stored);
+    if (saved) {
+      size += key.length + bytes(entry);
+      for (const name of saved.parts) size += name.length + bytes(stored[name]);
+      if (size <= maxBytes) {
+        keep.push(saved.record);
+        for (const name of saved.parts) remove.delete(name);
+        continue;
+      }
+    }
+    remove.add(key);
   }
-  if (remove.length) await chrome.storage.local.remove(remove);
+  if (remove.size) await chrome.storage.local.remove([...remove]);
   nextExpiry = keep.length ? keep.at(-1).startedAt + maxAge : 0;
   return keep;
 }
@@ -131,29 +164,131 @@ export function listMeetings() {
 // arrives. Check under the same lock as delete/clear, even for the first save.
 // Only open sessions can have late writes. Keep no deletion log on disk.
 export function wasDeleted(record, barrier) {
-  return record.startedAt <= (barrier?.clearedAt ?? 0) || Boolean(barrier?.deleted?.includes(record.id));
+  if (barrier?.deleted?.includes(record.id)) return true;
+  return Object.hasOwn(record, 'generation') ? record.generation !== barrier?.generation :
+    record.startedAt <= (barrier?.clearedAt ?? 0);
 }
 
 export async function saveMeeting(record) {
   const safe = recordMeeting(record);
-  if (!safe || !recent(safe.startedAt, Date.now())) return false;
+  if (!safe) return false;
+  return write(safe, () => ({ index: safe, changes: {} }));
+}
+
+function write(record, prepare) {
   // Match the lock order used by Clear my data. No previously authorized
   // write may land after another panel confirms that saving is off.
   return withProfile(() => locked(async () => {
     const { local, session } = chrome.storage;
     const { historyBarrier } = await session.get('historyBarrier');
-    if (wasDeleted(safe, historyBarrier) || (await local.get('profile')).profile?.saveHistory !== true) return false;
-    const key = prefix + safe.id;
-    const payload = await seal(safe, key + ':' + safe.startedAt);
-    await local.set({ [key]: { startedAt: safe.startedAt, payload } });
+    if (!recent(record.startedAt, Date.now()) || wasDeleted(record, historyBarrier) ||
+        (await local.get('profile')).profile?.saveHistory !== true) return false;
+    const { id, startedAt } = record;
+    const key = prefix + id;
+    const { index, changes, removed, committed } = await prepare();
+    const payload = await seal(index, key + ':' + startedAt);
+    // Publish the index and every changed part together. Retry failed writes
+    // with fresh encryption before reusing any cached part references.
+    changes[key] = { startedAt, payload };
+    await local.set(changes);
+    if (removed?.length) await local.remove(removed);
+    committed?.();
     // Avoid reading the entire archive for each new turn in the same meeting.
-    if (lastSavedId === safe.id && Date.now() < nextExpiry && await local.getBytesInUse(null) <= maxBytes) {
+    if (index.parts && lastSavedId === id && Date.now() < nextExpiry && await local.getBytesInUse(null) <= maxBytes) {
       return true;
     }
     const kept = await readAndPrune();
-    lastSavedId = safe.id;
-    return kept.some(item => item.id === safe.id);
+    lastSavedId = id;
+    return kept.some(item => item.id === id);
   }));
+}
+
+// Assign positions on first sight so a late translation or requested reply
+// updates its original part. Keep only sanitized snapshots, never live cards.
+export function meetingWriter(target, onError) {
+  if (!['en', 'es'].includes(target)) return;
+  const id = crypto.randomUUID();
+  const startedAt = Date.now();
+  const header = { id, source: 'meet', startedAt, target, truncated: false };
+  const positions = new WeakMap();
+  const parts = new Map();
+  const obsolete = new Set();
+  let next = 0, first = 0, size = 0, queued;
+  // Fail closed if the initial session read fails.
+  const record = { id, startedAt, setTitle, track, generation: Symbol() };
+  // Use a session generation for live calls so clock corrections on either
+  // side of Clear history cannot revive a call or block the following one.
+  locked(async () => {
+    record.generation = (await chrome.storage.session.get('historyBarrier')).historyBarrier?.generation;
+  }).catch(onError);
+
+  function replace(position, turn) {
+    const number = Math.floor(position / partLength);
+    const slot = position % partLength;
+    const rows = parts.get(number)?.rows.slice() ?? [];
+    if (rows[slot]) size -= bytes(rows[slot]) + 1;
+    rows[slot] = turn;
+    if (turn) size += bytes(turn) + 1;
+    if (rows.some(Boolean)) {
+      parts.set(number, { rows });
+      obsolete.delete(partKey(id, number));
+    } else if (parts.delete(number)) obsolete.add(partKey(id, number));
+  }
+
+  async function prepare() {
+    queued = undefined;
+    const pages = [...parts].sort(([a], [b]) => a - b);
+    const removed = [...obsolete];
+    const index = { ...header };
+    const changes = {};
+    index.parts = await Promise.all(pages.map(async ([number, part]) => {
+      if (part.iv) return [number, part.iv];
+      const name = partKey(id, number);
+      const payload = await seal(part.rows.filter(Boolean), name + ':' + startedAt);
+      changes[name] = payload;
+      return [number, payload.iv];
+    }));
+    return {
+      index, changes, removed,
+      committed() {
+        // replace() creates a new part if the user edits during encryption.
+        pages.forEach(([, part], i) => { part.iv = index.parts[i][1]; });
+        for (const name of removed) obsolete.delete(name);
+      },
+    };
+  }
+
+  function schedule() {
+    const available = maxMeetingBytes - bytes({ ...header, turns: [] });
+    while (size > available) {
+      header.truncated = true;
+      replace(first++, null);
+    }
+    // Fold bursts into the next write while waiting for the locks. No timer
+    // or final flush is required when the user stops listening.
+    if (queued || !parts.size) return;
+    const task = queued = write(record, prepare);
+    task.catch(onError).finally(() => { if (queued === task) queued = undefined; });
+  }
+
+  function setTitle(value) {
+    const title = meetingTitle(value);
+    if (!title || title === header.title) return;
+    header.title = title;
+    schedule();
+  }
+
+  function track(turn) {
+    if (!turn || turn.provisional) return;
+    if (!positions.has(turn)) positions.set(turn, next++);
+    const position = positions.get(turn);
+    if (position < first || turn.pending || !turn.translation) return;
+    const saved = snapshot(turn);
+    if (!saved || bytes(saved) + 1 > maxMeetingBytes - bytes({ ...header, turns: [] })) return;
+    replace(position, saved);
+    schedule();
+  }
+  return record;
 }
 
 export function deleteMeeting(id) {
@@ -164,7 +299,8 @@ export function deleteMeeting(id) {
     const deleted = new Set(historyBarrier.deleted);
     deleted.add(id);
     await session.set({ historyBarrier: { ...historyBarrier, deleted: [...deleted] } });
-    await local.remove(prefix + id);
+    const parts = Object.keys(await local.get(null)).filter(key => key.startsWith(partPrefix + id + ':'));
+    await local.remove([prefix + id, ...parts]);
     lastSavedId = undefined;
   });
 }
@@ -172,8 +308,8 @@ export function deleteMeeting(id) {
 export function clearMeetings() {
   return locked(async () => {
     const { local, session } = chrome.storage;
-    await session.set({ historyBarrier: { clearedAt: Date.now() } });
-    const keys = Object.keys(await local.get(null)).filter(key => key.startsWith(prefix));
+    await session.set({ historyBarrier: { clearedAt: Date.now(), generation: crypto.randomUUID() } });
+    const keys = Object.keys(await local.get(null)).filter(key => key.startsWith(prefix) || key.startsWith(partPrefix));
     if (keys.length) await local.remove(keys);
     lastSavedId = undefined;
   });

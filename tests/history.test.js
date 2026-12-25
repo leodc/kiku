@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { meetingTitle, recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings } from '../extension/lib/history.js';
+import {
+  meetingTitle, meetingWriter, recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings,
+} from '../extension/lib/history.js';
 import { InvalidEnvelopeError, seal, unseal } from '../extension/lib/vault.js';
 import { withProfile } from '../extension/lib/session.js';
 
@@ -341,5 +343,179 @@ test('bounds long transcripts and total encrypted storage, keeping the most rece
   for (let i = 4; i >= 1; i--) await saveMeeting(meeting({ turns: [long], startedAt: now - i }));
   const saved = await listMeetings();
   assert.deepEqual(saved.map(item => item.startedAt), [now - 1, now - 2, now - 3]);
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 5 * 1024 * 1024);
+});
+
+test('a burst writes one encrypted batch and a late turn changes only its own part', async () => {
+  const data = storage();
+  const { local } = chrome.storage;
+  const save = local.set;
+  const writes = [];
+  local.set = async changes => {
+    writes.push(Object.keys(changes));
+    await save(changes);
+  };
+  const writer = meetingWriter('en', assert.fail);
+  const root = 'meeting:' + writer.id;
+  const prefix = 'meeting-part:' + writer.id + ':';
+  const turns = Array.from({ length: 100 }, (_, i) => ({ ...turn, text: '朝 ' + i, pending: i === 1 }));
+  writer.setTitle('Meet - Morning review');
+  for (const item of turns) writer.track(item);
+  turns[0].text = 'untracked edit';
+  const [initial] = await listMeetings();
+  assert.equal(initial.turns.length, 99);
+  assert.equal(initial.turns[0].text, '朝 0');
+  assert.equal(initial.turns[1].text, '朝 2');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].length, 5);
+  assert.doesNotMatch(JSON.stringify(data), /Morning review|朝|Genki|reply|untracked/);
+  const untouched = data[prefix + 1];
+  turns[1].pending = false;
+  writer.track(turns[1]);
+  const [complete] = await listMeetings();
+  assert.equal(complete.turns.length, 100);
+  assert.equal(complete.turns[1].text, '朝 1');
+  assert.deepEqual(writes[1], [prefix + 0, root]);
+  assert.deepEqual(data[prefix + 1], untouched);
+  turns[99].reply = { ja: 'はい。', en: 'Yes.', romaji: 'Hai.' };
+  writer.track(turns[99]);
+  assert.deepEqual((await listMeetings())[0].turns.at(-1).reply, turns[99].reply);
+  assert.deepEqual(writes[2], [prefix + 3, root]);
+  writer.setTitle('Meet - New title');
+  assert.equal((await listMeetings())[0].title, 'New title');
+  assert.deepEqual(writes[3], [root]);
+});
+
+test('a failed batch leaves the prior meeting readable and retries dirty parts on the next edit', async () => {
+  const data = storage();
+  const errors = [];
+  const writer = meetingWriter('en', error => errors.push(error));
+  writer.track({ ...turn });
+  const before = await listMeetings();
+  const { local } = chrome.storage;
+  const save = local.set;
+  local.set = async () => { throw new Error('Synthetic storage failure'); };
+  writer.track({ ...turn });
+  assert.deepEqual(await listMeetings(), before);
+  assert.equal(errors.length, 1);
+  local.set = save;
+  writer.setTitle('Second attempt');
+  assert.equal((await listMeetings())[0].turns.length, 2);
+  assert.doesNotMatch(JSON.stringify(data), /Second attempt|How are you/);
+});
+
+test('edits while storage is busy form a single follow-up batch with the latest completed text', async () => {
+  storage();
+  const writer = meetingWriter('en', assert.fail);
+  const { local } = chrome.storage;
+  const save = local.set;
+  const busy = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let writes = 0;
+  local.set = async changes => {
+    writes++;
+    busy.resolve();
+    await resume.promise;
+    await save(changes);
+  };
+  const first = { ...turn };
+  writer.track(first);
+  await busy.promise;
+  first.translation = 'Corrected';
+  writer.track(first);
+  writer.track({ ...turn, pending: true });
+  writer.track({ ...turn, provisional: true });
+  for (let i = 0; i < 50; i++) writer.track({ ...turn });
+  resume.resolve();
+  const [record] = await listMeetings();
+  assert.equal(writes, 2);
+  assert.equal(record.turns.length, 51);
+  assert.equal(record.turns[0].translation, 'Corrected');
+});
+
+test('a failed session check cannot start saving after the initial read recovers', async () => {
+  storage();
+  const errors = [];
+  const { session } = chrome.storage;
+  const get = session.get;
+  session.get = async () => {
+    session.get = get;
+    throw new Error('Session unavailable');
+  };
+  const writer = meetingWriter('es', error => errors.push(error));
+  writer.track({ ...turn });
+  assert.deepEqual(await listMeetings(), []);
+  assert.equal(errors.length, 1);
+});
+
+test('part validation and deletion clean up ciphertext while preserving older single-payload records', async () => {
+  const data = storage();
+  const legacy = meeting({ startedAt: Date.now() - 2000 });
+  await saveMeeting(legacy);
+  const a = meetingWriter('en', assert.fail);
+  const b = meetingWriter('es', assert.fail);
+  a.track({ ...turn });
+  b.track({ ...turn });
+  assert.equal((await listMeetings()).length, 3);
+  const part = id => 'meeting-part:' + id + ':0';
+  const stale = data[part(a.id)];
+  a.track({ ...turn });
+  await listMeetings();
+  data[part(a.id)] = stale;
+  data['meeting-part:orphan:0'] = stale;
+  assert.deepEqual((await listMeetings()).map(item => item.id), [b.id, legacy.id]);
+  assert.equal(data[part(a.id)], undefined);
+  assert.equal(data['meeting-part:orphan:0'], undefined);
+  await deleteMeeting(b.id);
+  b.track({ ...turn });
+  assert.deepEqual(await listMeetings(), [legacy]);
+  assert.equal(data[part(b.id)], undefined);
+});
+
+test('clear prevents late live parts across clock corrections without blocking new recordings', async t => {
+  const data = storage();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const a = meetingWriter('en', assert.fail);
+  a.track({ ...turn });
+  await listMeetings();
+  const b = meetingWriter('es', assert.fail);
+  now -= 2000;
+  const clear = clearMeetings();
+  b.track({ ...turn });
+  await clear;
+  a.track({ ...turn });
+  assert.deepEqual(await listMeetings(), []);
+  assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+  now -= 2000;
+  const c = meetingWriter('en', assert.fail);
+  c.track({ ...turn });
+  assert.deepEqual((await listMeetings()).map(item => item.id), [c.id]);
+});
+
+test('truncation drops old parts and their replies and counts all encrypted bytes toward eviction', async t => {
+  const data = storage();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const writer = meetingWriter('en', assert.fail);
+  const oldest = { ...turn, text: 'oldest'.repeat(500) };
+  writer.track(oldest);
+  for (let i = 1; i < 32; i++) writer.track({ ...oldest });
+  await listMeetings();
+  const long = { ...turn, text: '会'.repeat(349400) };
+  writer.track({ ...long });
+  writer.track({ ...long });
+  const [saved] = await listMeetings();
+  assert.ok(saved.truncated);
+  assert.equal(saved.turns.length, 2);
+  assert.equal(data['meeting-part:' + writer.id + ':0'], undefined);
+  writer.track(oldest);
+  assert.deepEqual(await listMeetings(), [saved]);
+  now++;
+  const other = meetingWriter('es', assert.fail);
+  other.track({ ...long });
+  other.track({ ...long });
+  assert.deepEqual((await listMeetings()).map(item => item.id), [other.id]);
+  assert.ok(!Object.keys(data).some(key => key.includes(writer.id)));
   assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 5 * 1024 * 1024);
 });

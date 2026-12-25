@@ -1,4 +1,4 @@
-import { listMeetings, meetingTitle, saveMeeting, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
+import { listMeetings, meetingWriter, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
 
 const byId = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -188,7 +188,7 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
       }
     };
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'session' && recording && wasDeleted(recording, changes.historyBarrier?.newValue)) {
+      if (area === 'session' && changes.historyBarrier && recording && wasDeleted(recording, changes.historyBarrier.newValue)) {
         recording = undefined;
       }
       if (area !== 'local') return;
@@ -205,34 +205,14 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
 
   function begin(source, target) {
     recording = settings.saveHistory && source === 'meet'
-      ? { id: crypto.randomUUID(), source, target, startedAt: Date.now(), turns: [] }
+      ? meetingWriter(target, () => toast('Couldn’t save meeting history.'))
       : undefined;
   }
 
-  function save() {
-    saveMeeting(recording).catch(() => toast('Couldn’t save meeting history.'));
-  }
-
-  function setTitle(value) {
-    if (!recording) return;
-    const title = meetingTitle(value);
-    if (!title || title === recording.title) return;
-    recording.title = title;
-    // The page can supply the title after the last completed caption.
-    if (recording.turns.length) save();
-  }
-
-  function track(turn) {
-    if (!recording || turn.provisional) return;
-    if (!recording.turns.includes(turn)) recording.turns.push(turn);
-    if (turn.pending || !turn.translation) return;
-    // saveMeeting immediately snapshots just the completed text fields and
-    // serializes writes. Closing the panel retains previously completed turns.
-    save();
-  }
-
   return {
-    mount, begin, setTitle, track, reset,
+    mount, begin, reset,
+    setTitle(value) { recording?.setTitle(value); },
+    track(turn) { recording?.track(turn); },
     end() { recording = undefined; },
     clear() { reset(); return clearMeetings(); },
   };
