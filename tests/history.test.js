@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  meetingTitle, meetingWriter, recordMeeting, saveMeeting, listMeetings, deleteMeeting, clearMeetings,
+  meetingTitle, meetingWriter, recordMeeting, saveMeeting, listMeetings, historySummary, deleteMeeting, clearMeetings,
 } from '../extension/lib/history.js';
 import { InvalidEnvelopeError, seal, unseal } from '../extension/lib/vault.js';
 import { withProfile } from '../extension/lib/session.js';
@@ -266,6 +266,63 @@ test('a small backward clock adjustment preserves a recent meeting and its next 
   assert.equal(await saveMeeting(updated), true);
   now += 2000;
   assert.deepEqual(await listMeetings(), [updated]);
+});
+
+test('a large clock rollback sets valid meetings aside until recovery and still expires them at 30 days', async t => {
+  const data = storage();
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const legacy = meeting({ startedAt: start - 1000 });
+  assert.equal(await saveMeeting(legacy), true);
+  const live = meetingWriter('en', assert.fail);
+  live.track({ ...turn });
+  const visible = await listMeetings();
+  assert.equal(visible.length, 2);
+  const original = structuredClone(data);
+
+  now -= 7 * 86400000;
+  data['meeting:invalid'] = { startedAt: start, payload: {} };
+  assert.deepEqual(await historySummary(), { records: [], pending: 2 });
+  assert.deepEqual(data, original);
+  live.track({ ...turn });
+  assert.deepEqual(await listMeetings(), []);
+  now = start;
+  visible[0].turns.push(turn);
+  assert.deepEqual(await historySummary(), { records: visible, pending: 0 });
+  now += 30 * 86400000 - 1;
+  assert.deepEqual(await listMeetings(), [visible[0]]);
+  now++;
+  assert.deepEqual(await historySummary(), { records: [], pending: 0 });
+  assert.deepEqual(data, { profile: { saveHistory: true }, unrelated: 42 });
+});
+
+test('current meetings take priority over future dates within both archive limits', async t => {
+  const data = storage();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const deferred = meeting();
+  await saveMeeting(deferred);
+  now -= 3600000;
+  for (let i = 0; i < 20; i++) await saveMeeting(meeting({ startedAt: now - i }));
+  const { records, pending } = await historySummary();
+  assert.equal(records.length, 20);
+  assert.equal(pending, 0);
+  assert.ok(!data['meeting:' + deferred.id]);
+
+  await clearMeetings();
+  now++;
+  const long = { ...turn, text: '会'.repeat(680000) };
+  const writer = meetingWriter('es', assert.fail);
+  writer.track({ ...long });
+  assert.equal((await listMeetings()).length, 1);
+  now -= 3600000;
+  assert.equal((await historySummary()).pending, 1);
+  const current = meetingWriter('en', assert.fail);
+  current.track({ ...long });
+  assert.deepEqual((await listMeetings()).map(item => item.id), [current.id]);
+  assert.ok(!Object.keys(data).some(key => key.includes(writer.id)));
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 5 * 1024 * 1024);
 });
 
 test('deleting one recording blocks already queued updates without affecting a second panel', async () => {

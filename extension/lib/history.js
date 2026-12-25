@@ -10,10 +10,11 @@ const partKey = (id, part) => partPrefix + id + ':' + part;
 const partLength = 32;
 const maxMeetings = 20;
 const maxAge = 30 * 24 * 60 * 60 * 1000;
-// A small correction to the system clock must not erase the latest call.
+// Small clock corrections leave recent calls visible. Keep larger offsets
+// out of search until the device clock catches up.
 const clockTolerance = 5 * 60 * 1000;
-const recent = (timestamp, now) => Number.isSafeInteger(timestamp) &&
-  timestamp > now - maxAge && timestamp <= now + clockTolerance;
+const unexpired = (timestamp, now) => Number.isSafeInteger(timestamp) && timestamp > now - maxAge;
+const future = (timestamp, now) => timestamp > now + clockTolerance;
 const maxBytes = 5 * 1024 * 1024;
 const maxMeetingBytes = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -124,26 +125,36 @@ async function restore(key, entry, stored) {
 
 async function readAndPrune() {
   const stored = await chrome.storage.local.get(null);
-  const entries = Object.entries(stored)
-    .filter(([key]) => key.startsWith(prefix))
-    .sort(([, a], [, b]) => b?.startedAt - a?.startedAt);
-  const keep = [];
+  const now = Date.now();
+  const current = [], deferred = [];
   // Unreferenced parts include interrupted truncations and evicted records.
   const remove = new Set(Object.keys(stored).filter(key => key.startsWith(partPrefix)));
-  const now = Date.now();
-  let size = 0;
-  for (const [key, entry] of entries) {
-    const startedAt = entry?.startedAt;
-    if (!recent(startedAt, now) || keep.length >= maxMeetings || size > maxBytes) {
+  for (const [key, entry] of Object.entries(stored)) {
+    if (!key.startsWith(prefix)) continue;
+    if (!unexpired(entry?.startedAt, now)) remove.add(key);
+    else if (future(entry.startedAt, now)) deferred.push(key);
+    else current.push(key);
+  }
+
+  // Both groups share the storage and count limits. A clock change alone
+  // never removes a valid entry or lets it displace a current meeting.
+  const newest = (a, b) => stored[b].startedAt - stored[a].startedAt;
+  const records = [];
+  let size = 0, pending = 0, expiry = Infinity;
+  for (const key of [...current.sort(newest), ...deferred.sort(newest)]) {
+    if (records.length + pending >= maxMeetings || size > maxBytes) {
       remove.add(key);
       continue;
     }
+    const entry = stored[key];
     const saved = await restore(key, entry, stored);
     if (saved) {
       size += key.length + bytes(entry);
       for (const name of saved.parts) size += name.length + bytes(stored[name]);
       if (size <= maxBytes) {
-        keep.push(saved.record);
+        expiry = Math.min(expiry, entry.startedAt + maxAge);
+        if (future(entry.startedAt, now)) pending++;
+        else records.push(saved.record);
         for (const name of saved.parts) remove.delete(name);
         continue;
       }
@@ -151,13 +162,17 @@ async function readAndPrune() {
     remove.add(key);
   }
   if (remove.size) await chrome.storage.local.remove([...remove]);
-  nextExpiry = keep.length ? keep.at(-1).startedAt + maxAge : 0;
-  return keep;
+  nextExpiry = Number.isFinite(expiry) ? expiry : 0;
+  return { records, pending };
 }
 
-export function listMeetings() {
+export function historySummary() {
   // Queue reads behind completed turns that are still waiting for the profile.
   return withProfile(() => locked(readAndPrune));
+}
+
+export async function listMeetings() {
+  return (await historySummary()).records;
 }
 
 // A panel can queue a write before another window's deletion notification
@@ -171,7 +186,9 @@ export function wasDeleted(record, barrier) {
 
 export async function saveMeeting(record) {
   const safe = recordMeeting(record);
-  if (!safe) return false;
+  // Reject a supplied future timestamp. A live writer owns its start time and
+  // can keep appending to the same encrypted meeting after a clock change.
+  if (!safe || future(safe.startedAt, Date.now())) return false;
   return write(safe, () => ({ index: safe, changes: {} }));
 }
 
@@ -181,7 +198,7 @@ function write(record, prepare) {
   return withProfile(() => locked(async () => {
     const { local, session } = chrome.storage;
     const { historyBarrier } = await session.get('historyBarrier');
-    if (!recent(record.startedAt, Date.now()) || wasDeleted(record, historyBarrier) ||
+    if (!unexpired(record.startedAt, Date.now()) || wasDeleted(record, historyBarrier) ||
         (await local.get('profile')).profile?.saveHistory !== true) return false;
     const { id, startedAt } = record;
     const key = prefix + id;
@@ -197,9 +214,9 @@ function write(record, prepare) {
     if (index.parts && lastSavedId === id && Date.now() < nextExpiry && await local.getBytesInUse(null) <= maxBytes) {
       return true;
     }
-    const kept = await readAndPrune();
+    const { records } = await readAndPrune();
     lastSavedId = id;
-    return kept.some(item => item.id === id);
+    return records.some(item => item.id === id);
   }));
 }
 

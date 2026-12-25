@@ -73,6 +73,46 @@ async function entries(page, count) {
   return page.locator('#history-list button');
 }
 
+test('History explains future dates and can clear them even when no meetings are visible', async t => {
+  const page = await temporaryProfile(t)({ saveHistory: true });
+  await page.setViewportSize({ width: 320, height: 540 });
+  assert.equal(await saveTestMeeting(page), true);
+  await page.evaluate(async () => {
+    const { meetingWriter, listMeetings } = await import('./lib/history.js');
+    const writer = meetingWriter('es', () => { throw new Error('Saving failed'); });
+    writer.track({ text: '会議', translation: 'Reunión' });
+    await listMeetings();
+    window.originalNow = Date.now;
+    Date.now = () => window.originalNow() - 3600000;
+  });
+  await page.click('#history-open');
+  await page.waitForSelector('#history-clear');
+  assert.match(await page.innerText('#history-note'), /2 saved meetings have a future date.*clock/);
+  assert.ok(await page.isHidden('#history-search'));
+  assert.doesNotMatch(await page.innerText('#history'), /How is testing|Reunión|No saved meetings/);
+  await page.click('#history .close');
+  await page.evaluate(() => { Date.now = window.originalNow; });
+  await page.click('#history-open');
+  await entries(page, 2);
+  assert.doesNotMatch(await page.innerText('#history-note'), /future date/);
+  await page.click('#history .close');
+
+  await page.setViewportSize({ width: 640, height: 720 });
+  await page.evaluate(() => { Date.now = () => window.originalNow() - 3600000; });
+  await page.click('#history-open');
+  await page.waitForSelector('#history-clear');
+  await page.focus('#history-clear');
+  await page.keyboard.press('Enter');
+  assert.match(await page.innerText('#confirm-title'), /including meetings with future dates/);
+  await page.click('#confirm-delete');
+  await page.waitForSelector('#history-list .history-empty');
+  assert.ok(await page.isHidden('#history-clear'));
+  await page.evaluate(() => { Date.now = window.originalNow; });
+  assert.deepEqual(await savedIds(page), []);
+  const keys = await page.evaluate(async () => Object.keys(await chrome.storage.local.get(null)));
+  assert.ok(!keys.some(key => key.startsWith('meeting')));
+});
+
 test('a late history read cannot repopulate the dialog after another panel clears it', async t => {
   const page = await temporaryProfile(t)({ saveHistory: true });
   const other = await page.context().newPage();

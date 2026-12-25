@@ -1,4 +1,4 @@
-import { listMeetings, meetingWriter, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
+import { historySummary, meetingWriter, deleteMeeting, clearMeetings, wasDeleted } from './history.js';
 
 const byId = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -26,6 +26,7 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
   const confirm = byId('history-confirm');
   const error = byId('history-error');
   let records = [];
+  let pending = 0;
   let active;
   let recording;
   let revision = 0;
@@ -40,10 +41,16 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
     turns.replaceChildren();
     byId('history-back').hidden = byId('history-detail').hidden = true;
     byId('history-home').hidden = false;
-    byId('history-note').textContent = settings.saveHistory ?
+    const note = byId('history-note');
+    note.textContent = settings.saveHistory ?
       'On · Encrypted in this profile. Up to 20 meetings for 30 days.' :
       'Saving is off. Turn it on in Settings before your next Meet call.';
-    byId('history-clear').hidden = search.hidden = !records.length;
+    if (pending) {
+      note.textContent += ' ' + (pending === 1 ? '1 saved meeting has' : pending + ' saved meetings have') +
+        ' a future date. Check your device clock and reopen History to see ' + (pending === 1 ? 'it.' : 'them.');
+    }
+    byId('history-clear').hidden = !records.length && !pending;
+    search.hidden = !records.length;
     byId('history-title').textContent = 'Meeting history';
     const query = search.value.trim().toLowerCase();
     list.replaceChildren();
@@ -69,7 +76,9 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
       item.onclick = () => showMeeting(meeting);
       list.append(item);
     }
-    if (!list.childElementCount) list.append(element('p', query ? 'No matching meetings.' : 'No saved meetings yet.', 'history-empty'));
+    if (!list.childElementCount && (query || !pending)) {
+      list.append(element('p', query ? 'No matching meetings.' : 'No saved meetings yet.', 'history-empty'));
+    }
     dialog.scrollTop = 0;
   }
 
@@ -121,6 +130,7 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
     revision++;
     confirm.close();
     records = [];
+    pending = 0;
     active = undefined;
     search.value = '';
     list.replaceChildren();
@@ -142,9 +152,10 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
     const request = ++revision;
     error.hidden = true;
     try {
-      const result = await listMeetings();
+      const result = await historySummary();
       if (!dialog.open || request !== revision) return;
-      records = result;
+      records = result.records;
+      pending = result.pending;
       showList();
     } catch {
       if (dialog.open && request === revision) fail();
@@ -152,7 +163,8 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
   }
 
   function askDelete() {
-    byId('confirm-title').textContent = active ? 'Delete this meeting?' : 'Clear all meeting history?';
+    byId('confirm-title').textContent = active ? 'Delete this meeting?' :
+      pending ? 'Clear all history, including meetings with future dates?' : 'Clear all meeting history?';
     confirm.showModal();
   }
 
@@ -200,7 +212,7 @@ export function meetingHistory({ settings, appendLine, toast, speakerBadge }) {
         refresh();
       }
     });
-    listMeetings().catch(() => toast('Couldn’t check saved meetings.'));
+    historySummary().catch(() => toast('Couldn’t check saved meetings.'));
   }
 
   function begin(source, target) {
