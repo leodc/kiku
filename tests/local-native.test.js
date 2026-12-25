@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { localMac } from '../scripts/local-mac.mjs';
 
 const source = fileURLToPath(new URL('../local/native/', import.meta.url));
 const required = process.env.KIKU_REQUIRE_MAC_TESTS === '1';
@@ -92,11 +93,9 @@ test('native host accepts framed UTF-8, rejects invalid jobs and stops on EOF wi
     assert.ok(mac, 'Native host tests require macOS and SDK 26.4 or later');
     const folder = mkdtempSync(join(tmpdir(), 'kiku-native-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
-    const host = join(folder, 'host');
-    execFileSync('xcrun', ['swiftc', '-parse-as-library', '-module-cache-path', join(folder, 'modules'),
-      join(source, 'Kiku.swift'), join(source, 'Messaging.swift'), join(source, 'Processing.swift'), '-o', host], {
-      env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' },
-    });
+    localMac('build', { folder });
+    const host = join(folder, 'kiku-local-dev', 'kiku-host');
+    assert.match(run('xcrun', 'vtool', '-show-build', host), /\bminos\s+26\.4(?:\.0)?\s/);
 
     const text = 'おはようございます。';
     const job = { type: 'translate', input: 'ja', target: 'ja', text };

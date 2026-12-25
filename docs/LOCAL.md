@@ -54,7 +54,7 @@ To update an existing installation, stop listening in both editions and update t
 npm run local:update
 ```
 
-This rebuilds `artifacts/kiku-local/kiku-host` and `artifacts/kiku-local/extension/` from that checkout. It preserves the registration and all authorized IDs, including installations made with an explicit ID. It also supports the earlier standalone layout. A missing or conflicting registration stops the update. Use `local:install` for initial registration or to authorize an additional ID. Reload the updated extensions in Chrome. The regular updater does not manage the helper or standalone build.
+This rebuilds `artifacts/kiku-local/kiku-host` and `artifacts/kiku-local/extension/` from that checkout. The Swift build targets macOS 26.4 even when compiled on a newer Mac. It preserves the registration and all authorized IDs, including installations made with an explicit ID. It also supports the earlier standalone layout. A missing or conflicting registration stops the update. Use `local:install` for initial registration or to authorize an additional ID. Reload the updated extensions in Chrome. The regular updater does not manage the helper or standalone build.
 
 New panels require a helper that supports the `ack-v1` audio protocol. If setup reports a protocol mismatch, update the helper and reload the extension before trying again. The new helper also supports earlier panels. Typed translation uses its own unchanged protocol.
 

@@ -69,10 +69,14 @@ function compileSwift(stage) {
   const sources = readdirSync(native).filter(name => name.endsWith('.swift')).sort().map(name => join(native, name));
   assert.ok(sources.length && sources.every(path => lstatSync(path).isFile()), 'Expected Swift source files.');
 
+  // Swift can default to the build machine's OS even with MACOSX_DEPLOYMENT_TARGET set.
+  const info = execFileSync('/usr/bin/xcrun', ['swiftc', '-print-target-info'], { encoding: 'utf8' });
+  const [arch] = JSON.parse(info).target.triple.split('-');
   execFileSync('/usr/bin/xcrun', [
-    'swiftc', '-parse-as-library', '-O', ...sources, '-module-cache-path', join(stage, 'modules'),
+    'swiftc', '-target', arch + '-apple-macosx26.4', '-parse-as-library', '-O', ...sources,
+    '-module-cache-path', join(stage, 'modules'),
     '-o', join(stage, 'kiku-host'),
-  ], { stdio: 'inherit', env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' } });
+  ], { stdio: 'inherit' });
 }
 
 function build(output, compile) {
