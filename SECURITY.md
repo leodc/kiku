@@ -6,7 +6,7 @@ See the [0.7.1 security review](docs/SECURITY-REVIEW.md) for findings, checks an
 
 ## Choose where Kiku processes audio and text
 
-In Kiku 0.10.0, **Processing** applies to **Meeting**, **Video** and typed **Translate** requests. Check it in each panel before starting or submitting text.
+**Processing** applies to **Meeting**, **Video** and typed **Translate** requests. Check it in each panel before starting or submitting text.
 
 - **OpenAI · Cloud** is the initial default. It sends audio and text to OpenAI using your API key. API charges apply. Review your Meeting aliases and notes before each call.
 - **Local · Mac** uses an installed helper and Apple language models on your Mac. No API key is required. If permission is denied, a model is missing or the helper fails, Kiku stops the operation without switching to OpenAI.
@@ -17,7 +17,7 @@ Ask participants for permission to process their words with the selected provide
 
 ## Local processing on macOS
 
-When you start local listening or submit local text, Kiku requests Chrome’s optional [`nativeMessaging` permission](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The helper receives the chosen languages and tab audio or submitted text over standard input. It returns captions and translations over standard output. Kiku sends none of this content to OpenAI. The live view keeps up to 200 completed captions in memory. **Stop & clear** removes them.
+When you start local listening or submit local text, Kiku requests Chrome’s optional [`nativeMessaging` permission](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The helper receives the chosen languages and tab audio or submitted text over standard input. It returns frame acknowledgments, captions and translations over standard output. If audio processing stops making progress, Kiku ends capture and requires another Start. Kiku sends none of this content to OpenAI. The live view keeps up to 200 completed captions in memory. **Stop & clear** removes them.
 
 Local hides key settings, Meeting drafts and history. It skips the Meet speaker script, aliases, notes, suggestions and history writes. Switching providers leaves existing profile data intact. The regular extension still has OpenAI host access and can load shared settings, validate a stored key locally, restore drafts and check history at startup.
 
@@ -36,12 +36,12 @@ The [separate Kiku Local build](docs/LOCAL.md) omits the OpenAI client, host acc
 | --- | --- |
 | OpenAI API key | Both modes use the key to request temporary Realtime credentials and call the Responses API. By default, [`chrome.storage.session`](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas) holds an encrypted credential in memory until Chrome restarts or Kiku reloads. [Remembering the key](#protect-your-api-key) across updates is optional. |
 | Profile and display preferences | Kiku saves encrypted default names and aliases, display preferences and the history setting in [`chrome.storage.local`](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas). They persist in this Chrome profile across restarts. |
-| Tab address | Kiku checks the selected tab’s URL in memory to validate the source and stop capture on navigation. It sends no URL to OpenAI and keeps no browsing log. |
-| Drafts | Meeting keeps an encrypted draft per window in session memory. Closing the window removes its draft. Video has no draft and excludes the saved name, aliases and meeting notes. |
+| Tab address | Kiku checks the tab and media identity at Start, before requesting capture and after acquiring the audio track. It watches for navigation to a different source. It sends no URL to OpenAI and keeps no browsing log. |
+| Drafts | Meeting keeps an encrypted draft per window in session memory. Closing the window removes it. Successful startup consumes temporary aliases and notes. The active panel can restore them to setup on explicit request after Stop. Video has no draft and excludes the saved name, aliases and meeting notes. |
 | Meet indicators | The observer uses participant IDs and speaking indicators in memory. It sends only an integer or an unknown result to the panel. Kiku does not collect participant display names for this feature or build voice profiles. The mapping ends when capture stops or the page disconnects. |
 | Meeting title | Kiku reads the authorized Meet tab title and filters room codes, links and recognizable credentials. A title can still contain private information. Kiku keeps titles and speaker metadata out of API requests. |
 | Audio | Kiku streams tab audio to OpenAI over WebRTC. Only Meeting may send aliases and ticket IDs as transcription hints. Kiku does not save an audio file. |
-| Meeting translations and replies | Preview requests send the current transcript and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
+| Meeting translations and replies | Optional preview requests (on by default) send the current transcript and up to four previous turns from the call. Final translations and **Suggest** also include aliases and notes. If a reply reading needs repair, one additional request sends only the proposed Japanese reply. |
 | Video translations | Kiku sends the current transcript and up to two preceding segments from this video session for continuity. Video skips question detection, suggestions and saved meeting history. |
 | Optional meeting history | With explicit opt-in, Kiku saves completed Meet turns in the current profile for local review. Opening or searching History makes no OpenAI requests. |
 | Text you enter in **Translate** | Kiku sends the text you submit and your chosen translation direction to OpenAI. It excludes your aliases, notes and conversation history. Closing the translator or pressing Escape clears its input and result. |
@@ -54,11 +54,11 @@ Kiku sets `store: false` on Responses API requests. OpenAI may retain data in ab
 
 **Save meeting history** is off by default and applies only to Meeting with OpenAI. Set it before starting a Google Meet session. History includes available meeting titles and per-call speaker numbers, original transcripts, detected languages, translations, available readings, question indicators, suggested replies, the target language and timestamps. Names and details from your notes can appear in those texts. The archive excludes the notes and alias fields, API credentials, audio, tab URLs, video sessions and typed translation sessions.
 
-Kiku encrypts saved names, aliases and meeting contents using AES-GCM. IndexedDB holds the non-extractable key in the same Chrome profile. Local record identifiers, start times, display preferences and the history setting remain readable. Anyone who can use that unlocked profile can read the saved conversations in Kiku.
+Kiku encrypts saved names, aliases and meeting contents using AES-GCM. IndexedDB holds the non-extractable key in the same Chrome profile. Local record identifiers, start times, part numbers, display preferences, the history setting and its local consent identifier remain readable. Anyone who can use that unlocked profile can read the saved conversations in Kiku.
 
 - Kiku keeps up to 20 meetings within 5 MiB of encrypted history. Each record retains the most recent complete turns that fit in 2 MiB before encryption.
-- Kiku removes meetings aged 30 days or more when it next checks the archive. An inactive profile can retain older records on disk until the next check.
-- Turning off saving prevents future saves. For an existing meeting, select **History**, open the meeting and confirm **Delete**. **Clear history** removes all saved meetings while preserving your preferences. Copied text can remain on your clipboard.
+- Kiku removes meetings aged 30 days or more when it next checks the archive. An inactive profile can retain older records on disk until the next check. Meetings more than five minutes ahead of the device clock stay encrypted and count toward both limits. They are excluded from search until the clock catches up. **Clear history** includes them.
+- Disabling saving waits for earlier authorized writes across windows. Later writes check that saving is still enabled. For an existing meeting, select **History**, open the meeting and confirm **Delete**. **Clear history** removes all saved meetings while preserving your preferences. Copied text can remain on your clipboard.
 
 ## Protect your API key
 
@@ -72,7 +72,7 @@ Clicking **Stop**, closing the panel or switching providers leaves the key avail
 
 - Uncheck **Remember key on this device** and save to delete the encrypted copy and keep the key in memory for this session.
 - Select **Settings → Remove key → Save changes** to delete the key from Kiku, including any saved copy.
-- From either provider, select **? → Clear my data** to also delete your saved profile, preferences, meeting history and drafts in all windows in this Chrome profile. This stops active requests and restores **OpenAI · Cloud** as the default. It leaves the Mac helper installed.
+- From either provider, select **? → Clear my data** and confirm to also delete your saved profile, preferences, meeting history and drafts in all windows in this Chrome profile. This stops active requests and restores **OpenAI · Cloud** as the default. It leaves the Mac helper installed.
 
 Enter the key only in the API key field. With OpenAI, Kiku filters recognizable key patterns from notes, aliases, hints, transcriptions, translated output and history. The request layer also filters the configured key from text sent for translation. These checks cannot recognize every secret or protect spoken credentials in audio.
 
@@ -84,7 +84,7 @@ Before offering a service to others, keep permanent credentials on an authentica
 
 Use the [verified ZIP](docs/RELEASING.md#check-a-download) from a trusted source. The package contains only extension code and assets. It excludes Git metadata, API keys, browser storage and installer scripts. Anyone can download the source and published releases. Never add your own credentials or settings to the extension folder.
 
-This build uses unpacked files. The optional [macOS updater](scripts/mac-update.sh) runs as your user and uses Git over SSH to fetch version tags from the repository. Install it only if you trust the repository and the people who control its release tags. Keep SSH credentials out of the extension folder. The updater compares the entire manifest with a reviewed template. Code changes with unchanged privileges still require trust in the publisher. The updater does not access Chrome profile data or start a listening session.
+This build uses unpacked files. The optional [macOS updater](scripts/mac-update.sh) runs as your user and uses Git over SSH to fetch version tags from the repository. Install it only if you trust the repository and the people who control its release tags. Keep SSH credentials out of the extension folder. The updater compares the entire manifest with a reviewed template and checks the complete file inventory for the tagged version. Code changes with unchanged privileges still require trust in the publisher. The updater does not access Chrome profile data or start a listening session.
 
 On a managed device, confirm that IT permits Developer mode, the installation method and the selected provider. See [release and update instructions](docs/RELEASING.md).
 
