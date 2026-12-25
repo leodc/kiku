@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,7 +28,9 @@ export function packageExtension(root) {
     for (const name of approved) {
       const destination = join(stage, name);
       mkdirSync(dirname(destination), { recursive: true });
-      writeFileSync(destination, readFileSync(join(folder, name)), { mode: 0o644 });
+      writeFileSync(destination, readFileSync(join(folder, name)));
+      // File creation alone would let the caller's umask change ZIP metadata.
+      chmodSync(destination, 0o644);
       utimesSync(destination, date, date);
     }
     const zip = execFileSync('zip', ['-Xq', '-', ...approved], {

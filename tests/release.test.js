@@ -63,11 +63,18 @@ test('packages only reviewed files and verifies a repeatable ZIP with a separate
   cpSync(new URL('../extension', import.meta.url), folder, { recursive: true });
   const archive = join(root, 'Kiku-Chrome.zip');
   writeFileSync(join(root, 'private.txt'), 'outside extension');
-  packageExtension(root);
-  const first = readFileSync(archive);
+  const build = mask => {
+    const previous = process.umask(mask);
+    try {
+      packageExtension(root);
+      return readFileSync(archive);
+    } finally {
+      process.umask(previous);
+    }
+  };
+  const first = build(0o022);
   utimesSync(join(folder, 'panel.js'), 1, 1);
-  packageExtension(root);
-  assert.deepEqual(readFileSync(archive), first);
+  assert.deepEqual(build(0o077), first);
   verifyRelease({ root });
   for (const output of [archive, archive + '.sha256']) {
     rmSync(output);
