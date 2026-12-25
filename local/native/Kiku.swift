@@ -3,22 +3,6 @@ import Foundation
 import Speech
 import Translation
 
-// While Translation is busy, keep all finished phrases and only the newest preview.
-// One final may otherwise sit behind dozens of edits to a single phrase.
-private actor Captions {
-    private var pending: [SpeechTranscriber.Result] = []
-
-    func append(_ result: SpeechTranscriber.Result) {
-        if pending.last?.isFinal == false { pending.removeLast() }
-        guard pending.count < 8 else { Messaging.fail(.overload) }
-        pending.append(result)
-    }
-
-    func next() -> SpeechTranscriber.Result? {
-        pending.isEmpty ? nil : pending.removeFirst()
-    }
-}
-
 @main
 enum Kiku {
     private static let audioProtocol = "ack-v1"
@@ -37,7 +21,8 @@ enum Kiku {
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { Messaging.fail(.protocol) }
             let session = await translator(from: source, to: target)
-            await finish(text, using: session)
+            let translation = await translate(text, using: session)
+            Messaging.send(["type": "final", "text": text, "translation": translation])
         case "start":
             // An older panel cannot parse acknowledgements. Enable them only
             // for a matching protocol requested during the preflight.
@@ -69,15 +54,12 @@ enum Kiku {
         return session
     }
 
-    private static func finish(_ text: String, using session: TranslationSession?) async {
-        var translation = text
-        if let session {
-            guard let result = try? await session.translate(text),
-                  !result.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { Messaging.fail(.translation) }
-            translation = result.targetText
-        }
-        Messaging.send(["type": "final", "text": text, "translation": translation])
+    private static func translate(_ text: String, using session: TranslationSession?) async -> String {
+        guard let session else { return text }
+        guard let result = try? await session.translate(text),
+              !result.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { Messaging.fail(.translation) }
+        return result.targetText
     }
 
     private static func listen(source: String, session: sending TranslationSession?, acknowledge: Bool,
@@ -99,40 +81,35 @@ enum Kiku {
             if acknowledge { Messaging.send(["type": "ack", "frame": String(frame)]) }
         }
         let captions = Captions()
-        let (updates, notify) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        Task {
+        let recognize = Task {
             do {
                 for try await result in transcriber.results {
-                    await captions.append(result)
-                    notify.yield()
+                    let text = String(result.text.characters)
+                    guard await captions.append(text, isFinal: result.isFinal) else { Messaging.fail(.overload) }
                 }
-                notify.finish()
+                await captions.finish()
             } catch {
+                if Task.isCancelled { return }
                 Messaging.fail(.speech)
             }
         }
         let display = Task {
-            for await _ in updates {
-                while let result = await captions.next() {
-                    let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if text.isEmpty { continue }
-                    if result.isFinal {
-                        await finish(text, using: session)
-                    } else {
-                        Messaging.send(["type": "partial", "text": text])
-                    }
-                }
-            }
+            await captions.display(translate: { await translate($0, using: session) }, send: Messaging.send)
+        }
+        defer {
+            recognize.cancel()
+            display.cancel()
         }
 
         try await analyzer.start(inputSequence: input.audio)
         // Finalization may wait for more audio, so never block the task feeding the analyzer.
         let (pauses, pause) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        Task {
+        let settle = Task {
             for await _ in pauses { try? await analyzer.finalize(through: nil) }
         }
+        defer { settle.cancel() }
         Messaging.send(acknowledge ? ["type": "ready", "audioProtocol": audioProtocol] : ["type": "ready"])
-        var remainingQuietFrames = 0
+        var detector = PauseDetector()
         while let message = await messages.next() {
             if message == ["type": "end"] { break }
             guard message.count == 2, message["type"] == "audio", let encoded = message["pcm"],
@@ -143,16 +120,9 @@ enum Kiku {
                   let samples = buffer.int16ChannelData?[0] else { Messaging.fail(.internal) }
             buffer.frameLength = frames
             data.copyBytes(to: UnsafeMutableRawBufferPointer(start: samples, count: data.count))
-            // Ask Speech to settle a phrase after 800 ms below roughly -60 dBFS.
-            // For continuous speech or background noise, let Speech decide the boundaries.
-            let audible = UnsafeBufferPointer(start: samples, count: Int(frames)).contains { $0.magnitude > 32 }
+            let paused = detector.consume(UnsafeBufferPointer(start: samples, count: Int(frames)))
             guard input.append(AnalyzerInput(buffer: buffer)) else { Messaging.fail(.overload) }
-            if audible {
-                remainingQuietFrames = 12_800
-            } else if remainingQuietFrames > 0 {
-                remainingQuietFrames -= Int(frames)
-                if remainingQuietFrames <= 0 { pause.yield() }
-            }
+            if paused { pause.yield() }
         }
         pause.finish()
         input.finish()

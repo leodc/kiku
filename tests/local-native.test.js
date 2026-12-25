@@ -7,13 +7,25 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const source = fileURLToPath(new URL('../local/native/', import.meta.url));
+const required = process.env.KIKU_REQUIRE_MAC_TESTS === '1';
+const run = (name, ...args) => execFileSync(name, args, { encoding: 'utf8', stdio: 'pipe' });
+
+function hasSwift() {
+  try {
+    if (process.platform === 'darwin') run('xcode-select', '-p');
+    return Number(/Swift version (\d+)/i.exec(run('swiftc', '--version'))?.[1]) >= 6;
+  } catch {
+    return false;
+  }
+}
+
 function canBuild() {
   if (process.platform !== 'darwin') return false;
   const recent = version => {
     const [major, minor] = version.split('.').map(Number);
     return major > 26 || (major === 26 && minor >= 4);
   };
-  const run = (name, ...args) => execFileSync(name, args, { encoding: 'utf8', stdio: 'pipe' });
   try {
     run('xcode-select', '-p');
     const sdk = join(run('xcrun', '--show-sdk-path').trim(), 'SDKSettings.json');
@@ -22,6 +34,29 @@ function canBuild() {
     return false;
   }
 }
+
+const swift = hasSwift();
+const mac = canBuild();
+
+test('native processing runs against simulated speech and translation',
+  { skip: !required && !swift && 'Requires Swift 6' }, async t => {
+    assert.ok(swift, 'Native processing tests require Swift 6');
+    const folder = mkdtempSync(join(tmpdir(), 'kiku-processing-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const executable = join(folder, 'processing');
+    const tests = fileURLToPath(new URL('./native/ProcessingTests.swift', import.meta.url));
+    execFileSync('swiftc', ['-swift-version', '6', '-parse-as-library', '-module-cache-path', join(folder, 'modules'),
+      join(source, 'Processing.swift'), tests, '-o', executable]);
+    for (const [scenario, name] of [
+      ['pauses', 'settles once per 800 ms pause and restarts after speech'],
+      ['audio', 'bounds audio and confirms each frame only when pulled by Speech'],
+      ['order', 'preserves all finals and the latest preview during slow translation'],
+      ['cancel', 'drops late translations and backlog on cancellation'],
+      ['overload', 'reports caption overload without losing earlier finals'],
+    ]) {
+      await t.test(name, () => execFileSync(executable, [scenario], { timeout: 5_000 }));
+    }
+  });
 
 function frame(job) {
   const body = Buffer.from(JSON.stringify(job));
@@ -53,11 +88,11 @@ async function request(host, message, expected) {
 }
 
 test('native host accepts framed UTF-8, rejects invalid jobs and stops on EOF without loading models',
-  { skip: !canBuild() }, async t => {
+  { skip: !required && !mac && 'Requires macOS and SDK 26.4 or later' }, async t => {
+    assert.ok(mac, 'Native host tests require macOS and SDK 26.4 or later');
     const folder = mkdtempSync(join(tmpdir(), 'kiku-native-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     const host = join(folder, 'host');
-    const source = fileURLToPath(new URL('../local/native/', import.meta.url));
     execFileSync('xcrun', ['swiftc', '-parse-as-library', '-module-cache-path', join(folder, 'modules'),
       join(source, 'Kiku.swift'), join(source, 'Messaging.swift'), join(source, 'Processing.swift'), '-o', host], {
       env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' },
