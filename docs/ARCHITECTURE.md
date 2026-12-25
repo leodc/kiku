@@ -23,11 +23,11 @@ Kiku limits each Realtime connection to 32 outstanding audio buffers. Each commi
 
 ## Speaker labels in Meet
 
-After capture passes its second tab check, [the observer](../extension/lib/meet-speakers.js) starts independently of WebRTC. It runs only in the top frame of the matching Meet room in Chrome’s isolated world. The panel connects to the verified document ID using a random port name. The script accepts the bundled panel only. Each number maps to a Meet participant ID for that capture. The panel receives a number or an unknown result and derives the color from the number. Stop, disconnection or navigation ends the mapping.
+After the active tab and media identity are verified again with the audio track acquired, [the observer](../extension/lib/meet-speakers.js) starts independently of WebRTC. It runs only in the top frame of the matching Meet room in Chrome’s isolated world. The panel connects to the verified document ID using a random port name. The script accepts the bundled panel only. Each number maps to a Meet participant ID for that capture. The panel receives a number or an unknown result and derives the color from the number. Stop, disconnection or navigation ends the mapping.
 
 The observer checks visible tiles for speaking attributes or animated audio bars. It groups duplicate indicators by ID. It ignores ambiguous signals, drops stale readings and never infers a speaker from tile order or focus. These signals depend on Meet’s interface and can change. The tab title comes separately from the capture checks, including later title updates for the same room. Only the first usable title is kept.
 
-The detector samples the active number on voiced frames. A supported change can end a buffer early. A number needs at least two thirds of voiced samples to label that buffer. The committed audio carries its result through delayed or reordered transcripts, and conflicting evidence on a combined card clears its number. Provider segment labels can separate turns without exposing raw IDs. Neither the tab title nor speaker metadata enters the text context for OpenAI.
+The detector samples the active number on voiced frames. A supported change can end a buffer early. A number needs at least two thirds of voiced samples to label that buffer. If a partial transcript arrives while a buffer is awaiting acknowledgment, Kiku can show the text without guessing which Meet speaker it belongs to. Once an item is identified, the committed audio carries its result through delayed or reordered transcripts, and conflicting evidence on a combined card clears its number. Provider segment labels can separate turns without exposing raw IDs. Neither the tab title nor speaker metadata enters the text context for OpenAI.
 
 ## Caption timing
 
