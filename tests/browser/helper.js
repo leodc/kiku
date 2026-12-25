@@ -55,8 +55,8 @@ async function until(predicate, description, timeout = 5000) {
   const end = performance.now() + timeout;
   while (!await predicate()) {
     if (performance.now() > end) {
-      const alerts = document.querySelectorAll('[role=alert]:not([hidden])');
-      const messages = Array.from(alerts, el => el.textContent).join(' ');
+      const alerts = document.querySelectorAll('[role=alert]');
+      const messages = [...alerts].filter(el => el.checkVisibility()).map(el => el.textContent).join(' ');
       throw new Error(`Timed out waiting for ${description}. ${messages}`);
     }
     await new Promise(resolve => setTimeout(resolve, 30));
