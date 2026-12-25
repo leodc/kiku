@@ -18,6 +18,7 @@ export function conversation({
   const recovering = new Set();
   const queue = [];
   let active = 0;
+  let activeExtras = 0;
   let sequence = 0;
   let selectedThrough = 0;
   let selected;
@@ -38,11 +39,15 @@ export function conversation({
     } catch {
       // The caption and Japanese answer are still usable if this optional request fails.
     }
+    finishReading(turn, reading);
+  }
+
+  function finishReading(turn, reading) {
     recovering.delete(turn);
     if (signal.aborted) return;
     turn.recovering = false;
     if (reading) {
-      reply.romaji = reading;
+      turn.reply.romaji = reading;
       onChange(turn);
     }
     if (selected === turn) onSelect(turn);
@@ -86,22 +91,29 @@ export function conversation({
     }
   }
 
-  // Each worker takes the oldest waiting request. Recovery goes to the back
-  // of the queue so already waiting captions never wait for a second request.
+  // Keep one worker available for speech even if suggestions or pronunciation
+  // requests are slow. Take captions in speech order before optional work.
   async function drain() {
     if (active >= maxConcurrent || signal.aborted) return;
     active++;
     if (active === maxConcurrent) draft?.active?.abort();
     try {
       while (queue.length && !signal.aborted) {
-        const task = queue.shift();
+        const caption = queue.findIndex(job => !job.reading && !job.force);
+        if (caption === -1 && activeExtras >= maxConcurrent - 1) break;
+        const [task] = queue.splice(Math.max(0, caption), 1);
+        if (caption === -1) activeExtras++;
         if (task.reading) {
           await restoreReading(task.turn);
         } else {
           await run(task);
           task.resolve();
-          if (task.turn.recovering && !signal.aborted) queue.push({ turn: task.turn, reading: true });
+          if (task.turn.recovering && !signal.aborted) {
+            if (queue.length < maxWaiting) queue.push({ turn: task.turn, reading: true });
+            else finishReading(task.turn);
+          }
         }
+        if (caption === -1) activeExtras--;
       }
     } finally {
       active--;
@@ -111,7 +123,9 @@ export function conversation({
 
   function enqueue(turn, requested = false) {
     if (turn.pending || signal.aborted) return;
-    if (queue.length >= maxWaiting) {
+    const force = !video && requested && Boolean(turn.translation);
+    // A full queue of optional jobs can still leave the reserved worker idle.
+    if (queue.length >= maxWaiting && (force || active >= maxConcurrent)) {
       turn.preview = '';
       turn.error = 'Too many translations are waiting. Retry this passage in a moment.';
       onChange(turn);
@@ -119,7 +133,6 @@ export function conversation({
     }
     const order = ++sequence;
     if (requested) selectedThrough = order;
-    const force = !video && requested && Boolean(turn.translation);
     turn.pending = true;
     turn.error = '';
     onChange(turn);

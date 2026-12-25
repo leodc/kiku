@@ -90,6 +90,46 @@ test('final captions take precedence over previews and queued pronunciation retr
   chat.closeTurn();
 });
 
+test('pronunciation and manual replies leave a worker free for arriving captions', async () => {
+  const { chat, calls, recoveries } = setup();
+  const turns = ['One', 'Two', 'Three'].map(text => chat.add(text));
+  calls[0].resolve({ ...addressed, reply: { ja: 'はい。', en: 'Yes.', romaji: '' } });
+  calls[1].resolve(other);
+  calls[2].resolve(other);
+  await flush();
+  assert.equal(recoveries.length, 1);
+  const first = chat.select(turns[1]);
+  const second = chat.select(turns[2]);
+  assert.equal(calls.length, 4);
+  chat.add('New speech');
+  chat.add('More speech');
+  assert.equal(calls[4].input.text, 'New speech');
+  calls[4].resolve(other);
+  await flush();
+  assert.equal(calls[5].input.text, 'More speech');
+  calls[3].resolve(addressed);
+  await first;
+  assert.equal(calls[6].input.text, 'Three');
+  calls[5].resolve(other);
+  calls[6].resolve(addressed);
+  recoveries[0].resolve('Hai.');
+  await second;
+});
+
+test('a full queue skips optional recovery without losing the caption or answer', async () => {
+  const { chat, calls, recoveries, controller } = setup();
+  const turns = Array.from({ length: 15 }, (_, i) => chat.add('Turn ' + i));
+  const reply = { ja: 'はい。', en: 'Yes.', romaji: '' };
+  calls[0].resolve({ ...addressed, reply });
+  await flush();
+  assert.equal(recoveries.length, 0);
+  assert.equal(turns[0].translation, addressed.translation);
+  assert.deepEqual(turns[0].reply, reply);
+  assert.equal(turns[0].recovering, false);
+  assert.equal(calls[3].input.text, 'Turn 3');
+  controller.abort();
+});
+
 test('a saturated conversation coalesces draft text until capacity becomes available', async () => {
   const { chat, calls, previews } = setup();
   for (const text of ['One', 'Two', 'Three']) chat.add(text);
