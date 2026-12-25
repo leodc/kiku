@@ -95,8 +95,12 @@ export function textTranslator({ settings, appendLine, isLocal, allowLocal, loca
       } else {
         const result = await translate({ ...options, apiKey });
         if (request.signal.aborted) return;
-        if (language === 'ja') appendLine(output, 'romaji', result.reading);
-        else appendLine(output, language, result.translation);
+        if (language === 'ja' && result.reading) {
+          appendLine(output, 'romaji', result.reading);
+        } else {
+          appendLine(output, language, result.translation);
+          if (language === 'ja') appendLine(output, 'romaji', '');
+        }
       }
       output.scrollTop = 0;
     } catch (cause) {

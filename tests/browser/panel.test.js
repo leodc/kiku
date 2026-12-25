@@ -616,6 +616,26 @@ test('typed translation works in both directions without sharing meeting data or
   assert.equal(await page.inputValue('#notes'), 'Private notes');
 });
 
+test('typed translation preserves Japanese when the returned pronunciation repeats the input', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.evaluate(() => {
+    const text = JSON.stringify({ translation: 'また明日。', reading: 'Hasta mañana.' });
+    const content = [{ type: 'output_text', text }];
+    window.fetch = async () => Response.json({ status: 'completed', output: [{ type: 'message', content }] });
+  });
+  await page.click('#translate-open');
+  await page.fill('#translate-input', 'Hasta mañana');
+  await page.click('#translate-submit');
+  const output = page.locator('#translate-output');
+  assert.equal(await output.locator('[lang=ja]').innerText(), 'また明日。');
+  assert.match(await output.innerText(), /Reading unavailable/);
+  assert.equal(await output.locator('.copy').count(), 1);
+  assert.equal(await output.locator('.copy').getAttribute('aria-label'), 'Copy Japanese');
+});
+
 test('typed translation hides error details and cancels the pending retry on Escape', async t => {
   const page = await openPanel(t);
   await page.click('#settings');
