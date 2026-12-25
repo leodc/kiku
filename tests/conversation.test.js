@@ -249,6 +249,16 @@ test('corrected and discarded partials only label the speech that survives', () 
   }
 });
 
+test('only a confirmed speaker change splits successive audio items', () => {
+  const { chat, calls } = setup();
+  const turn = chat.update({ text: '今日の', final: true, speaker: 1 });
+  assert.equal(chat.update({ text: '予定', final: false, speaker: 2 }), turn);
+  assert.equal(calls.length, 0);
+  assert.equal(chat.update({ text: '予定です。', final: true, speaker: 1 }), turn);
+  assert.equal(turn.speaker, 1);
+  assert.deepEqual(calls.map(call => call.input.text), ['今日の予定です。']);
+});
+
 test('late speaker labels move only the new speech to a separate card, and pauses close unfinished phrases', async () => {
   const { chat, calls, previews } = setup();
   const first = chat.update({ id: 'a', text: 'ミナさん、', speaker: 'a', final: true });
@@ -280,6 +290,8 @@ test('discarded audio, preview errors and cancellation cannot create turns or de
   assert.ok(!turn.error);
   chat.update({ text: '続きです', final: true });
   controller.abort();
+  assert.equal(turn.text, '');
+  assert.equal(changes.at(-1), '');
   chat.closeTurn();
   t.mock.timers.tick(5000);
   assert.equal(previews.length, 2);

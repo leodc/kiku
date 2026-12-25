@@ -114,7 +114,15 @@ export function conversation({
     draft.active?.abort();
     draft = undefined;
   }
-  signal.addEventListener('abort', cancelDraft, { once: true });
+
+  signal.addEventListener('abort', () => {
+    if (!draft) return;
+    const { turn } = draft;
+    cancelDraft();
+    // Remove the original transcript too, even if Original is currently hidden.
+    turn.text = turn.preview = '';
+    onChange(turn);
+  }, { once: true });
 
   function closeTurn() {
     if (!draft || !draft.prefix || signal.aborted) return;
@@ -132,7 +140,8 @@ export function conversation({
   function update({ text, final, speaker }, time) {
     if (video || signal.aborted) return;
     if (!text && !final) return;
-    if (text && draft?.prefix && speaker && draft.speaker && speaker !== draft.speaker) closeTurn();
+    // A speaker estimate can flicker while the item is still being transcribed.
+    if (final && text && draft?.prefix && speaker && draft.speaker && speaker !== draft.speaker) closeTurn();
     if (!draft) {
       if (!text) return;
       const turn = { time, history: history.slice(), provisional: true, pending: true };
