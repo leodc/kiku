@@ -1,4 +1,6 @@
-# Kiku security review · 0.7.1
+# Kiku security review · 0.7.1 (historical)
+
+The decision, findings and test counts below apply to version 0.7.1. For the current extension, see [Security and privacy](../SECURITY.md) and the [changes since the review](#changes-since-the-review).
 
 ## Decision
 
@@ -24,27 +26,36 @@ The review covered the 0.7.0 extension and the local 0.7.1 changes, including th
 
 ## Changes since the review
 
-Version 0.9.0 adds `scripting` for the [Meet speaker observer](ARCHITECTURE.md#speaker-labels-in-meet). It uses the existing temporary tab grant. Page indicators and titles are untrusted. Labels are hints for the reader and do not authorize actions. See the current [privacy boundaries](../SECURITY.md) and [updater instructions](RELEASING.md#upgrade-an-existing-scheduler).
+Version 0.9.0 added `scripting` for the [Meet speaker observer](ARCHITECTURE.md#speaker-labels-in-meet). It uses the existing temporary tab grant. Page indicators and titles are untrusted. Labels are hints for the reader and do not authorize actions.
+
+Version 0.10.0 added optional `nativeMessaging` to [regular Kiku](../extension/manifest.json). The panel requests permission when the user starts Local capture or submits Local text. Local sends the selected languages and tab audio or typed text to the [Mac helper](LOCAL.md#what-runs-locally). If permission is denied or the helper fails, the operation stops without switching to OpenAI. Regular Kiku retains its OpenAI host permission and profile storage.
+
+[Kiku Local](../local/extension/manifest.json) requires `nativeMessaging` and omits the cloud client, host permissions and browser storage permission. Both editions use the same separately installed helper. It runs as the macOS user, outside the extension's network policy. Review the helper and its authorized extension IDs separately. The [scheduled updater](RELEASING.md#upgrade-an-existing-scheduler) updates only the regular extension.
 
 ## Boundaries that still matter
 
 - The [Chrome storage model](https://developer.chrome.com/docs/extensions/reference/api/storage) separates extension data from web pages. Authenticated encryption protects stored values in isolation. The non-extractable encryption key lives in the same Chrome profile. It cannot prevent a compromised extension from using the vault. The configured API key necessarily exists in memory during use.
 - The panel loads bundled scripts only, uses text nodes for model output, forbids frames and requires Trusted Types for script sinks. The worker accepts window-scoped draft writes from the bundled panel. The 0.7.1 review found no new Chrome permissions or third-party endpoints for that version.
-- Audio from the entire selected tab still goes to OpenAI. The text filter cannot prevent disclosure through speech, screen sharing, a clipboard, arbitrary secret formats or confidential facts in notes. Treat all model responses as suggestions and review before copying or speaking. See [data flows and retention](../SECURITY.md).
+- With OpenAI selected, audio from the entire captured tab goes to OpenAI. The text filter cannot prevent disclosure through speech, screen sharing, a clipboard, arbitrary secret formats or confidential facts in notes. Treat all model responses as suggestions and review before copying or speaking. See [data flows and retention](../SECURITY.md).
 - A checksum detects a damaged file. A publisher who can replace both the ZIP and checksum or publish new code with the same permissions can still change behavior. Review the publisher and update source.
-- A local pattern scan of the reachable public Git history, working files and generated package found only synthetic test placeholders. The npm advisory check reported no known vulnerabilities in the locked development dependencies. Neither result establishes that a private key has never been exposed.
+- During the 0.7.1 review, a local pattern scan of the reachable public Git history, working files and generated package found only synthetic test placeholders. The npm advisory check reported no known vulnerabilities in the locked development dependencies at the time. Neither result establishes that a private key has never been exposed.
 
 ## Reproduce the checks
 
-Follow [CONTRIBUTING.md](../CONTRIBUTING.md) for the development setup. Use synthetic data. The advisory query contacts npm. The test suites use simulated APIs.
+### Current working tree
+
+Follow [CONTRIBUTING.md](../CONTRIBUTING.md) for the development setup. Use a clean checkout to test exactly `HEAD`. The commands below include any uncommitted edits and replace the local ZIP and checksum. The tests use synthetic inputs and simulated services.
 
 ```sh
-npm audit --ignore-scripts
 npm test
 npm run test:browser
 npm run package
-npm run verify:release -- v0.7.1
+npm run verify:release
 shasum -a 256 -c Kiku-Chrome.zip.sha256
 ```
 
-The local assessment covered 108 unit tests and 33 Chromium tests. See the [offline checklist](TESTING.md#check-key-storage-offline) for manual verification.
+Check for skipped native tests and review the [CI jobs](RELEASING.md#check-a-change-before-tagging). Use the [offline checklist](TESTING.md#check-key-storage-offline) for manual verification. For a release candidate, pass its matching version tag to the [ZIP verifier](RELEASING.md#build-and-verify-the-zip).
+
+### Historical 0.7.1 checks
+
+The original assessment covered 108 unit tests and 33 Chromium tests. To repeat those checks, use a separate checkout of `v0.7.1` and follow its development setup. In that checkout, run the commands above with `npm run verify:release -- v0.7.1` as the verification step. The optional `npm audit --ignore-scripts` query contacts npm and reports advisories available today.
