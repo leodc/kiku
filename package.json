@@ -8,6 +8,7 @@
     "local:build": "node scripts/local-mac.mjs build",
     "local:demo": "node scripts/local-demo.mjs",
     "local:install": "node scripts/local-mac.mjs install",
+    "local:update": "node scripts/local-mac.mjs update",
     "local:uninstall": "node scripts/local-mac.mjs uninstall",
     "package": "node scripts/package.mjs",
     "verify:release": "node scripts/verify-release.mjs"
