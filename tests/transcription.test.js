@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { conversation } from '../extension/lib/conversation.js';
 import { joinSpeech, startTranscription } from '../extension/lib/transcription.js';
 
 test('joins split times and numbers without removing ordinary word spacing', () => {
@@ -418,6 +419,38 @@ test('a sustained switch cuts continuous audio but a brief flicker does not', as
   f.emit(completed, 'a', { transcript: 'それで' });
   f.emit(completed, 'b', { transcript: 'すみません' });
   assert.deepEqual(items.map(item => item.speaker), [4, 2]);
+});
+
+test('overlap after a buffer boundary keeps one corrected turn without a speaker', async t => {
+  const f = setup(t);
+  const turns = new Set();
+  const translations = [];
+  const chat = conversation({
+    options: { source: 'meet', previews: false }, signal: f.controller.signal,
+    onChange: turn => turns.add(turn),
+    translate: async ({ text }) => {
+      translations.push(text);
+      return { translation: 'La reunión es el lunes.' };
+    },
+  });
+  let speaker = 1;
+  await f.start({ getSpeaker: () => speaker, onItem: chat.update, onPause: chat.closeTurn });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.emit(committed, 'a');
+  f.emit(completed, 'a', { transcript: 'The meeting is' });
+  speaker = 2;
+  f.tick(0.5, 0.1);
+  f.emit(delta, 'b', { delta: 'on Tuesday.' });
+  assert.deepEqual(translations, []);
+  speaker = null;
+  for (const time of [0.55, 0.6, 0.65]) f.tick(time, 0.1);
+  f.tick(1.05);
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: 'on Monday.' });
+  assert.deepEqual(f.errors, []);
+  assert.deepEqual(translations, ['The meeting is on Monday.']);
+  assert.deepEqual([...turns].map(turn => turn.speaker), [undefined]);
 });
 
 test('late evidence updates a partial, and ambiguous audio never borrows a later speaker', async t => {
