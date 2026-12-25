@@ -41,9 +41,7 @@ function readTranslation(response, target, text) {
 
   // A standalone name or ID can legitimately stay unchanged in both fields.
   const preserved = translation === text && /^[A-Z][\w.-]*$/.test(text);
-  const reading = replyReading(result.reading, preserved ? '' : text);
-  if (!reading) throw new Error('Kiku couldn’t read the rōmaji. Try translating again.');
-  return { translation, reading };
+  return { translation, reading: replyReading(result.reading, preserved ? '' : text) };
 }
 
 // Manual translation is independent of meeting notes, aliases and conversation history.

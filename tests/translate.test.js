@@ -73,13 +73,20 @@ test('validates the target, text, key and 2,000-character limit before sending a
   assert.equal(fetch.mock.callCount(), 1);
 });
 
-test('rejects incomplete translations and missing or invalid Japanese readings', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => responseFor({ translation: '  ' }));
-  await assert.rejects(translate(request), /read the translation/);
+test('rejects a missing or invalid translation even when a reading is available', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const translation of [undefined, null, '  ', 42]) {
+    fetch.mock.mockImplementationOnce(async () => responseFor({ ...japanese, translation }));
+    await assert.rejects(translate(request), /read the translation/);
+  }
+});
+
+test('keeps the Japanese translation when a reading is missing, copied or invalid', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch');
   for (const reading of [undefined, null, '', '  ', '設定', 'は', 'リリース', '👍', '[redacted]', 'Привет',
     'CUANDO es el release de QA-45!', 'QA-45 👍']) {
     fetch.mock.mockImplementationOnce(async () => responseFor({ ...japanese, reading }));
-    await assert.rejects(translate(request), /rōmaji/);
+    assert.deepEqual(await translate(request), { ...japanese, reading: '' });
   }
 });
 
