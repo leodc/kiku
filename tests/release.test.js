@@ -24,6 +24,8 @@ test('checks the version, tag and exact contents of the local ZIP', t => {
   writeFileSync(archive + '.sha256', checksum(readFileSync(archive)));
   assert.equal(verifyRelease({ root, tag: 'v1.2.3' }), '1.2.3');
   assert.throws(() => verifyRelease({ root, tag: 'v1.2.4' }), /Tag and manifest/);
+  writeFileSync(join(folder, 'worker.js'), '');
+  assert.throws(() => verifyRelease({ root }), /Empty extension file/);
   writeFileSync(join(folder, 'worker.js'), 'changed');
   assert.throws(() => verifyRelease({ root }), /File mismatch/);
   writeFileSync(join(root, 'notes.txt'), 'unrelated');

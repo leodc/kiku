@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extensionFiles } from '../scripts/verify-release.mjs';
 
 const script = fileURLToPath(new URL('../scripts/mac-update.sh', import.meta.url));
+const source = fileURLToPath(new URL('../extension', import.meta.url));
 const read = path => readFileSync(path, 'utf8');
 const manifest = JSON.parse(read(new URL('../extension/manifest.json', import.meta.url)));
 const previousPermissions = ['sidePanel', 'activeTab', 'tabCapture', 'storage'];
@@ -22,18 +24,25 @@ function fixture(t) {
   const live = join(root, 'extension');
   const plist = join(home, 'Library/LaunchAgents/com.leodc.kiku.update.plist');
   mkdirSync(bin);
-  mkdirSync(join(origin, 'extension'), { recursive: true });
+  const tree = join(origin, 'extension');
+  mkdirSync(join(tree, 'assets'), { recursive: true });
+  mkdirSync(join(tree, 'lib'));
   const env = { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
   const git = (...args) => execFileSync('git', args, { cwd: origin, env, stdio: 'pipe' });
   git('init', '-q', '--template=', '-b', 'main');
   git('config', 'user.name', 'Kiku Test');
   git('config', 'user.email', 'test@example.invalid');
-  writeFileSync(join(origin, 'extension/background.js'), '// worker');
-  writeFileSync(join(origin, 'extension/sidepanel.html'), 'Kiku');
   writeFileSync(join(origin, 'update.sh'), 'touch "$HOME/executed"');
-  function release(version, tag = 'v' + version, changes = {}) {
+  function release(version, tag = 'v' + version, changes = {}, edit = () => {}) {
     const policy = ['0.6.0', '0.7.0'].includes(version) ? previousPolicy : reviewedPolicy;
-    writeFileSync(join(origin, 'extension/manifest.json'), JSON.stringify({
+    // Start with the same tree the ZIP tests check. Omit files introduced after this version.
+    for (const file of extensionFiles(source)) {
+      if (policy === previousPolicy && ['lib/secrets.js', 'lib/session.js'].includes(file)) continue;
+      if (/^0\.[0-8]\./.test(version) && file === 'lib/meet-speakers.js') continue;
+      if (/^0\.[0-9]\./.test(version) && ['lib/local-engine.js', 'lib/pcm-worklet.js'].includes(file)) continue;
+      copyFileSync(join(source, file), join(tree, file));
+    }
+    writeFileSync(join(tree, 'manifest.json'), JSON.stringify({
       ...manifest, version,
       permissions: /^0\.[0-8]\./.test(version) ? previousPermissions : manifest.permissions,
       optional_permissions: /^0\.[0-9]\./.test(version) ? undefined : manifest.optional_permissions,
@@ -41,6 +50,7 @@ function fixture(t) {
       background: policy === previousPolicy ? { service_worker: 'background.js' } : manifest.background,
       ...changes,
     }));
+    edit(tree);
     git('add', '.');
     git('commit', '-qm', 'Release ' + version);
     git('tag', '-a', tag, '-m', tag);
@@ -131,6 +141,24 @@ test('dry runs, one-time updates, and daily scheduling stay separate and use the
   ok('uninstall');
 });
 
+test('accepts the ZIP inventory and leaves an installed release intact on missing, empty or extra files', t => {
+  const { live, root, release, ok, reject } = fixture(t);
+  release(manifest.version);
+  ok('update');
+  assert.deepEqual(extensionFiles(live), extensionFiles(source));
+  const record = read(join(root, 'release'));
+  for (const [index, file] of ['panel.js', 'lib/pcm-worklet.js', 'assets/icon128.png'].entries()) {
+    release('1.0.' + index, undefined, {}, tree => rmSync(join(tree, file)));
+    reject(/Missing or unreviewed extension files/);
+  }
+  release('1.0.3', undefined, {}, tree => writeFileSync(join(tree, 'lib/local-engine.js'), ''));
+  reject(/Empty extension file/);
+  release('1.0.4', undefined, {}, tree => writeFileSync(join(tree, 'notes.txt'), 'Extra file'));
+  reject(/Missing or unreviewed extension files/);
+  assert.equal(read(join(root, 'release')), record);
+  assert.deepEqual(extensionFiles(live), extensionFiles(source));
+});
+
 test('allows the reviewed policy transition and refuses a return to the old policy', t => {
   const { git, release, ok, reject, installed } = fixture(t);
   release('0.7.0');
@@ -217,10 +245,11 @@ test('declines changed or removed tags, mismatched versions and local edits', t 
   git('tag', '-d', 'v1.2.0');
   git('tag', 'v1.1.0');
   const file = join(live, 'sidepanel.html');
+  const previous = read(file);
   writeFileSync(file, 'local changes');
   reject(/Local changes/);
   assert.equal(read(file), 'local changes');
-  writeFileSync(file, 'Kiku');
+  writeFileSync(file, previous);
   ok('update');
   git('tag', '-d', 'v1.1.0');
   reject(/moved or removed/);

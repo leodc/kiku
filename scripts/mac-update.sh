@@ -119,6 +119,35 @@ extract() {
   repo archive --format=tar "$revision:extension" | tar -xf - -C "$dest"
 }
 
+# Keep the reviewed inventory in this installed script. Never accept a file
+# list or run a verification script from the downloaded release.
+reviewed_files() {
+  printf '%s\n' background.js manifest.json panel.css panel.js sidepanel.html \
+    assets/OFL.txt assets/dm-sans-ext.woff2 assets/dm-sans.woff2 \
+    assets/icon16.png assets/icon32.png assets/icon48.png assets/icon128.png \
+    assets/kiku.jpg assets/mark.svg \
+    lib/capture.js lib/conversation.js lib/credentials.js lib/history.js lib/interpret.js \
+    lib/meeting-history.js lib/responses.js lib/settings.js lib/transcription.js \
+    lib/translate.js lib/translator.js lib/vault.js
+  if [[ "$tag" != v0.6.0 && "$tag" != v0.7.0 ]]; then
+    printf '%s\n' lib/secrets.js lib/session.js
+  fi
+  if [[ "$tag" != v0.[0-8].* ]]; then
+    printf '%s\n' lib/meet-speakers.js
+  fi
+  if [[ "$tag" != v0.[0-9].* ]]; then
+    printf '%s\n' lib/local-engine.js lib/pcm-worklet.js
+  fi
+}
+
+check_files() {
+  reviewed_files | sort > "$work/reviewed.files"
+  (cd "$1" && find . -type f -print | sed 's|^\./||' | sort) > "$work/candidate.files"
+  cmp -s "$work/reviewed.files" "$work/candidate.files" ||
+    fail 'Missing or unreviewed extension files. Check the release and trusted updater.'
+  [[ -z "$(find "$1" -type f -size 0 -print -quit)" ]] || fail 'Empty extension file.'
+}
+
 # The scheduled updater runs without a reviewer. Pin the entire Manifest V3
 # surface, including entry points and optional permissions.
 # Normalize both documents with plutil so JSON indentation and key order can vary.
@@ -184,13 +213,13 @@ fi
 
 if [[ "$old" == "$tag" ]]; then
   # A previous version of this updater may have installed the current tag.
+  check_files "$work/original"
   check_manifest "$work/original/manifest.json"
   echo "Kiku $tag is up to date."
 else
   extract "$ref" "$work/new"
+  check_files "$work/new"
   manifest="$work/new/manifest.json"
-  [[ -f "$manifest" && -f "$work/new/sidepanel.html" && -f "$work/new/background.js" ]] ||
-    fail 'Release is missing required extension files.'
   [[ "$(plutil -extract manifest_version raw -o - "$manifest")" == 3 &&
      "v$(plutil -extract version raw -o - "$manifest")" == "$tag" ]] || fail 'Tag and Manifest V3 version must match.'
   check_manifest "$manifest"

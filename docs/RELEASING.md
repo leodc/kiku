@@ -17,7 +17,7 @@ Stop if the check fails. The checksum detects a damaged or mismatched download. 
 Use the [development setup](../CONTRIBUTING.md) and install the `zip` and `unzip` commands. Run these steps from the repository root.
 
 1. Increase `version` in [extension/manifest.json](../extension/manifest.json). Use a [valid Chrome version](https://developer.chrome.com/docs/extensions/reference/manifest/version), such as `0.7.0`. Record the changes in the [changelog](../CHANGELOG.md).
-2. Review the files under `extension/`, including untracked files. The [packager](../scripts/package.mjs) accepts only the listed extension files. Review any change to that list, Chrome permissions or network access. Keep credentials, meeting data and personal notes out of the package.
+2. Review the files under `extension/`, including untracked files. The [packager](../scripts/package.mjs) accepts only the listed extension files. When that list changes, update the versioned `reviewed_files` list in the [trusted updater](../scripts/mac-update.sh), its [fixtures](../tests/mac-update.test.js) and the scheduler upgrade instructions. Review changes to Chrome permissions or network access. Keep credentials, meeting data and personal notes out of the package.
 3. Test the extension, generate the ZIP and verify the result. Replace `v0.7.0` with the tag for the version you are building.
 
 ```sh
@@ -81,7 +81,7 @@ Chrome identifies unpacked installations by their path. If you already load Kiku
 
 ### Upgrade an existing scheduler
 
-The trusted updater introduced with 0.7.1 checks the entire manifest, including Chrome permissions, host access, worker, panel and content security policy. An unexpected change stops the update. The check cannot establish that a new script using the same permissions is safe.
+The trusted updater introduced with 0.7.1 checks the entire manifest, including Chrome permissions, host access, worker, panel and content security policy. The current updater also requires the exact reviewed set of nonempty extension files for each version. Missing modules, missing icons and unexpected files stop the update before folder replacement. The checks cannot establish that a new script using the same permissions is safe.
 
 Starting with 0.10.0, the reviewed manifest lists `nativeMessaging` as an optional permission. Upgrade the trusted updater before installing that release through the scheduler. The ZIP includes both processing choices. The [Mac helper](LOCAL.md) requires a separate build and registration. The scheduler never installs or updates the native executable.
 

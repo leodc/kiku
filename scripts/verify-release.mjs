@@ -55,6 +55,7 @@ export function verifyRelease({ root = project, tag } = {}) {
   assert.deepEqual(entries, files, 'The ZIP must contain exactly the extension files');
   for (const name of files) {
     const bytes = readFileSync(join(folder, name));
+    assert.ok(bytes.length, 'Empty extension file: ' + name);
     assert.ok(unpack('-p', zip, name).equals(bytes), 'Rebuild the ZIP. File mismatch: ' + name);
   }
   assert.equal(readFileSync(zip + '.sha256', 'utf8'), checksum(readFileSync(zip)), 'ZIP checksum mismatch');
