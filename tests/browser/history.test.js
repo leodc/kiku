@@ -79,11 +79,11 @@ test('a late history read cannot repopulate the dialog after another panel clear
   await other.goto(page.url());
   await other.waitForFunction(() => Boolean(document.querySelector('#start').onclick));
   assert.equal(await saveTestMeeting(page), true);
-  // Hold one completed read after its lock is released so deletion can run.
+  // Hold one completed read after the outer lock is released so deletion can run.
   await page.evaluate(() => {
     const request = navigator.locks.request.bind(navigator.locks);
     navigator.locks.request = async (name, ...args) => {
-      if (name !== 'kiku-meeting-history') return request(name, ...args);
+      if (name !== 'kiku-profile') return request(name, ...args);
       navigator.locks.request = request;
       const result = await request(name, ...args);
       await new Promise(resolve => { window.releaseOldRead = resolve; });
@@ -185,6 +185,7 @@ test('migrates aliases, requires opt-in and restores encrypted history after res
   assert.equal(await saveTestMeeting(reopened, 'second'), false);
   await reopened.click('#help');
   await reopened.click('#forget');
+  await reopened.click('#confirm-forget');
   await reopened.waitForSelector('#info', { state: 'hidden' });
   const cleared = await reopened.evaluate(() => chrome.storage.local.get(null));
   assert.ok(!cleared.profile);
