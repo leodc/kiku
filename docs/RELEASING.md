@@ -95,6 +95,12 @@ The local LaunchAgent `~/Library/LaunchAgents/com.leodc.kiku.update.plist` runs 
 
 The updater does not install scripts from a release or restart Chrome. Chrome loads the new files on restart. Kiku checks its bundled manifest at startup for a newer version and skips a reload if a panel or session data is present. To apply files sooner, stop listening, copy any draft notes, then use **? → Update from folder → Reload Kiku**. A reload keeps the saved profile, meeting history and any remembered key. It clears drafts and session-only keys.
 
+### Recover an interrupted update
+
+On a normal error or a hangup, interrupt or termination signal, the updater rolls back the folder switch until it has replaced the `release` record. Once the record changes, the new folder stays installed. Retry with `bash scripts/mac-update.sh update` to check the installation and finish any pending update.
+
+If a power loss, forced kill or failed rollback leaves `.updating` behind, stop the schedule and confirm no updater is running before touching files. Back up the entire `~/Library/Application Support/Kiku` directory, including hidden folders. Compare the version in `release` with the manifests in `extension/` and `.stage.*/previous/`. If the previous folder matches the record and the active one is missing or mismatched, move the mismatched folder aside and restore the matching folder as `extension/`. For an interrupted first installation without a record, move any unfinished folder aside. Preserve both copies if the expected version is unclear. Once the folder and record agree, remove the empty stale lock directory, run `update --dry-run` from the trusted script, and check the result before enabling the schedule again.
+
 ### Check or disable the schedule
 
 Run a one-time check with `bash scripts/mac-update.sh update`. To check whether launchd has loaded the job, use `launchctl print "gui/$(id -u)/com.leodc.kiku.update"`. Run `bash scripts/mac-update.sh uninstall` to stop daily checks. It leaves your extension files and Chrome data in place. If SSH access fails, check the one-time command from Terminal before relying on the schedule. A work computer may prohibit GitHub access, local jobs or unpacked extensions. Ask IT before installing.

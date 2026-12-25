@@ -75,9 +75,16 @@ else
   work=$(mktemp -d "$root/.stage.XXXXXXXX") || { rmdir "$root/.updating"; exit 1; }
 fi
 cleanup() {
-  if [[ -d "$work/previous" ]]; then
-    if [[ ! -e "$live" ]]; then mv "$work/previous" "$live"
-    else echo "Previous copy retained in $work/previous" >&2; return
+  trap '' HUP INT TERM
+  # The same-volume rename of the release record commits the update. Until
+  # then, undo each completed rename in reverse order, including first installs.
+  if [[ -f "$work/release" ]]; then
+    if [[ ! -e "$work/new" ]]; then
+      mv "$live" "$work/new" || fail "Cannot roll back the new folder. Review $work before retrying."
+    fi
+    if [[ -d "$work/previous" ]]; then
+      [[ ! -e "$live" ]] && mv "$work/previous" "$live" ||
+        fail "Cannot restore the previous folder. Review $work before retrying."
     fi
   fi
   rm -rf "$work"
@@ -228,8 +235,7 @@ else
   if [[ -f "$live/.DS_Store" ]]; then cp "$live/.DS_Store" "$work/new/"; fi
   if [[ -d "$live" ]]; then mv "$live" "$work/previous"; fi
   mv "$work/new" "$live"
-  if ! mv "$work/release" "$state"; then mv "$live" "$work/new"; fail 'Cannot save the release record.'; fi
-  if [[ -d "$work/previous" ]]; then mv "$work/previous" "$work/retired"; fi
+  mv "$work/release" "$state" || fail 'Cannot save the release record.'
   echo "Installed Kiku $tag in $live."
 fi
 

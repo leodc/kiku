@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,8 +113,43 @@ if (operation === '-extract' && args[0] === 'raw' && Object.hasOwn(document, key
     assert.match(result.stderr, match);
   };
   const installed = () => JSON.parse(read(join(live, 'manifest.json'))).version;
-  return { home, origin, root, live, plist, git, release, ok, reject, installed };
+  return { home, origin, root, live, plist, git, release, ok, reject, installed, run, mock };
 }
+
+test('an interrupted switch leaves the folder and release record on the same version and allows retry', t => {
+  const { root, live, release, run, mock, ok, installed } = fixture(t);
+  const record = join(root, 'release');
+  // Simulate a failure before a rename or a signal immediately after one.
+  function interrupt(stage) {
+    mock('mv', `#!/bin/bash
+set -eu
+if [[ "${stage}" == fail-record && "$1" == */release ]]; then exit 1; fi
+/bin/mv "$@"
+case "${stage}:$1:$2" in
+  previous:*:*/previous|new:*/new:*|record:*/release:*) kill -TERM "$PPID" ;;
+esac
+`);
+    const result = run('update');
+    mock('mv', '#!/bin/bash\nexec /bin/mv "$@"\n');
+    assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(readdirSync(root).filter(name => name.startsWith('.')), []);
+  }
+  release('0.9.0');
+  interrupt('new');
+  assert.ok(!existsSync(live) && !existsSync(record));
+  ok('update');
+  const previous = read(record);
+  release('0.10.0');
+  for (const stage of ['previous', 'new', 'fail-record']) {
+    interrupt(stage);
+    assert.equal(installed(), '0.9.0');
+    assert.equal(read(record), previous);
+  }
+  interrupt('record');
+  assert.equal(installed(), '0.10.0');
+  assert.match(read(record), /^v0\.10\.0 /);
+  assert.match(ok('update'), /up to date/);
+});
 
 test('dry runs, one-time updates, and daily scheduling stay separate and use the trusted script', t => {
   const { home, root, live, plist, git, release, ok, installed } = fixture(t);
