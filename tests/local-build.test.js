@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { copyExtension, registerHost, unpackedId } from '../scripts/local-mac.mjs';
+import { copyExtension, demoProfile, localMac, registerHost, unpackedId } from '../scripts/local-mac.mjs';
 import { extensionFiles } from '../scripts/verify-release.mjs';
 
 function temporary(t) {
@@ -14,6 +14,104 @@ function temporary(t) {
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
 }
+
+// Use disposable output paths and a compiler double. Never install into a real profile.
+function fixture(t) {
+  const home = temporary(t);
+  const folder = join(home, 'artifacts');
+  const installed = join(folder, 'kiku-local');
+  const development = join(folder, 'kiku-local-dev');
+  const registration = join(home, 'Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kiku.local.json');
+  const run = (action, version, id) => localMac(action, {
+    home, folder, id,
+    compile(stage) { writeFileSync(join(stage, 'kiku-host'), version); },
+  });
+  return { home, folder, installed, development, registration, run };
+}
+
+test('isolates development builds and both demo profiles from an existing installation', t => {
+  const { folder, installed, development, registration, run } = fixture(t);
+  run('install', 'installed');
+  const binary = join(installed, 'kiku-host');
+  const panel = join(installed, 'extension/panel.js');
+  writeFileSync(panel, 'existing panel');
+  const original = readFileSync(registration, 'utf8');
+  const before = [binary, panel, registration].map(path => lstatSync(path).ino);
+  assert.throws(() => demoProfile(temporary(t), true, folder), /local:build/);
+  run('build', 'first');
+  run('build', 'second');
+  for (const combined of [false, true]) {
+    const temp = temporary(t);
+    const { extension, profile } = demoProfile(temp, combined, folder);
+    assert.equal(profile, join(temp, 'Library/Application Support/Google/Chrome'));
+    assert.equal(extension, combined ? fileURLToPath(new URL('../extension', import.meta.url)) :
+      join(development, 'extension'));
+    const demo = JSON.parse(readFileSync(join(profile, 'NativeMessagingHosts/com.kiku.local.json')));
+    assert.equal(demo.path, join(development, 'kiku-host'));
+    assert.equal(readFileSync(demo.path, 'utf8'), 'second');
+    assert.equal(demo.allowed_origins.includes('chrome-extension://' + unpackedId() + '/'), combined);
+  }
+  assert.deepEqual([binary, panel, registration].map(path => lstatSync(path).ino), before);
+  assert.equal(readFileSync(binary, 'utf8'), 'installed');
+  assert.equal(readFileSync(panel, 'utf8'), 'existing panel');
+  assert.equal(readFileSync(registration, 'utf8'), original);
+});
+
+test('updates the original standalone layout in place without rewriting the registration or adding IDs', t => {
+  const { home, installed, registration, run } = fixture(t);
+  const extension = join(installed, 'extension');
+  copyExtension(extension);
+  renameSync(join(extension, 'lib/local-engine.js'), join(extension, 'engine.js'));
+  renameSync(join(extension, 'lib/pcm-worklet.js'), join(extension, 'pcm-worklet.js'));
+  const binary = join(installed, 'kiku-host');
+  writeFileSync(binary, 'original');
+  registerHost(home, 'install', undefined, { output: installed });
+  for (const ids of [[], ['c'.repeat(32), 'd'.repeat(32)]]) {
+    for (const id of ids) registerHost(home, 'install', id, { output: installed });
+    const original = readFileSync(registration, 'utf8');
+    const inode = lstatSync(registration).ino;
+    run('build', 'experimental');
+    run('update', 'reviewed ' + ids.length);
+    assert.equal(readFileSync(binary, 'utf8'), 'reviewed ' + ids.length);
+    assert.ok(existsSync(join(extension, 'lib/local-engine.js')));
+    assert.ok(!existsSync(join(extension, 'engine.js')));
+    assert.equal(readFileSync(registration, 'utf8'), original);
+    assert.equal(lstatSync(registration).ino, inode);
+  }
+});
+
+test('requires a matching registration for updates and preserves the helper on conflicts and failures', t => {
+  const { home, folder, registration, installed, run } = fixture(t);
+  assert.throws(() => run('update', 'unexpected'), /local:install/);
+  assert.throws(() => run('update', 'unexpected', unpackedId()), /Usage/);
+  assert.ok(!existsSync(folder) && !existsSync(join(home, 'Library')));
+  run('install', 'initial');
+  const original = readFileSync(registration, 'utf8');
+  const other = JSON.stringify({ ...JSON.parse(original), path: '/other/checkout/kiku-host' });
+  writeFileSync(registration, other);
+  for (const action of ['install', 'update']) {
+    assert.throws(() => run(action, 'unexpected'), /untouched/);
+    assert.equal(readFileSync(registration, 'utf8'), other);
+  }
+  writeFileSync(registration, original);
+  assert.throws(() => localMac('update', { home, folder, compile() { throw new Error('Build failed'); } }), /Build failed/);
+  const extra = join(installed, 'extension/unrelated.txt');
+  writeFileSync(extra, 'keep');
+  assert.throws(() => run('update', 'unexpected'), /Unexpected files/);
+  assert.equal(readFileSync(extra, 'utf8'), 'keep');
+  assert.equal(readFileSync(join(installed, 'kiku-host'), 'utf8'), 'initial');
+  assert.equal(readFileSync(registration, 'utf8'), original);
+  assert.ok(!existsSync(registration + '.lock'));
+});
+
+test('refuses a development path redirected to the installed helper', t => {
+  const { folder, installed, development, run } = fixture(t);
+  run('install', 'initial');
+  symlinkSync(installed, development);
+  assert.throws(() => run('build', 'demo'), /symbolic link/);
+  assert.throws(() => demoProfile(temporary(t), true, folder), /local:build/);
+  assert.equal(readFileSync(join(installed, 'kiku-host'), 'utf8'), 'initial');
+});
 
 test('builds a separate local extension with only capture, local UI and packaged assets', t => {
   const extension = join(temporary(t), 'extension');

@@ -2,25 +2,21 @@
 // Only the fixture is simulated. The extension, audio capture and Mac helper are real.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { registerHost, unpackedId } from './local-mac.mjs';
+import { demoProfile } from './local-mac.mjs';
 import { clickToolbar } from '../tests/browser/helper.js';
 
-const build = fileURLToPath(new URL('../artifacts/kiku-local/', import.meta.url));
+const samples = fileURLToPath(new URL('../artifacts/kiku-local/samples/', import.meta.url));
 const combined = process.argv.includes('--combined');
-const extension = combined ? fileURLToPath(new URL('../extension', import.meta.url)) : join(build, 'extension');
-if (!existsSync(join(build, 'kiku-host')) || !existsSync(join(extension, 'manifest.json'))) {
-  throw new Error('Run npm run local:build first.');
-}
 
 const clips = [
   ['45208890', '本日の会議は十時から始まります。'],
   ['28555757', 'ご協力いただきありがとうございます。'],
 ];
 const examples = clips.map(([id, transcript], index) => {
-  const file = join(build, 'samples', id + '.mp3');
+  const file = join(samples, id + '.mp3');
   if (!existsSync(file)) return '';
   return `<article>
     <h2>Sample ${index + 1}</h2>
@@ -57,7 +53,7 @@ ${examples || '<p>Choose a non-confidential Japanese audio sample on this Mac.</
 const temp = mkdtempSync(join(tmpdir(), 'kiku-demo-'));
 let context;
 try {
-  const profile = dirname(dirname(registerHost(temp, 'install', combined ? unpackedId(extension) : undefined)));
+  const { extension, profile } = demoProfile(temp, combined);
   const url = 'https://kiku.test/';
   context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium', headless: false, chromiumSandbox: true, viewport: null,
@@ -81,6 +77,9 @@ try {
   await clickToolbar(context, url);
   await new Promise(resolve => page.once('close', resolve));
 } finally {
-  await context?.close();
-  rmSync(temp, { recursive: true, force: true });
+  try {
+    await context?.close();
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }

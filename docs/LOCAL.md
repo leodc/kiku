@@ -13,7 +13,9 @@ npm run local:build
 npm run local:demo -- --combined
 ```
 
-The demo opens Chrome for Testing with a temporary profile and native host registration. Its test page at `https://kiku.test/` is supplied from memory. Playwright puts the browser context offline and blocks other web requests. The toolbar action opens the panel. No capture starts automatically.
+`local:build` compiles a development helper and standalone extension under `artifacts/kiku-local-dev/`. Both demos use that helper in a temporary Chrome for Testing profile with its own native host registration. Building and running the demo preserves the installed helper, standalone extension and Chrome registration. The combined demo reads the regular extension from `extension/`. If regular Chrome also loads that directory, use a separate checkout to try a different branch.
+
+The test page at `https://kiku.test/` is supplied from memory. Playwright puts the browser context offline and blocks other web requests. The toolbar action opens the panel. No capture starts automatically.
 
 1. Select **Video**, then **Processing → Local · Mac**. Choose **Japanese** and **Spanish**. OpenAI is unavailable in this offline demo.
 2. Click **Start translating** and allow Chrome to communicate with the helper. When the timer starts, play a sample on the test page. If there are no samples, choose a non-confidential local speech file. The first translation may take several seconds.
@@ -40,18 +42,29 @@ Only proceed on a device where native messaging and unpacked extensions are allo
 3. On a Google Meet room or eligible HTTPS video tab, click the Kiku icon. Select **Meeting** or **Video**, then **Local · Mac**. Choose Japanese or US English speech and Spanish or English captions. English to English displays the transcript directly.
 4. Click **Start listening** or **Start translating** only when ready. Chrome asks for its optional native messaging permission the first time you start local capture or submit local text. Kiku captures all audio in the selected tab, including other players and shared media. **Original** controls the source line. Click **Stop & clear** when finished.
 
-For **Kiku Local** only, choose **artifacts/kiku-local/extension** after building and registering the helper. Use the icon marked **Mac**. This edition has no provider selector.
+For **Kiku Local** only, run `npm run local:install` and load **artifacts/kiku-local/extension** in Chrome. Reserve `artifacts/kiku-local-dev/` for testing. Use the icon marked **Mac**. This edition has no provider selector.
 
-### Registration and removal
+### Registration, updates and removal
 
 The installer builds the helper and registers its absolute path in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.kiku.local.json`. The registration applies to Google Chrome profiles of the current macOS user. It allows the standalone ID `nddkikgmddooiopnomfhodbojkfjjegh` and the regular Kiku ID derived from the checkout’s `extension/` path. Passing an ID with `npm run local:install -- ID` registers that regular installation instead. Additional installations retain existing registered IDs. Conflicting registrations are left untouched.
 
-After updating the checkout, stop listening, run `npm run local:build` and reload the extension in Chrome. The regular updater does not manage the helper or standalone build. Run `npm run local:uninstall` or `npm run local:uninstall -- ID` using the same checkout and ID as installation. Removing the last regular ID removes the registration for both editions. This leaves the build and test files in place. Remove the extensions separately in Chrome.
+To update an existing installation, stop listening in both editions and update the original checkout to the reviewed version. Run the update from its root.
+
+```sh
+npm run local:update
+```
+
+This rebuilds `artifacts/kiku-local/kiku-host` and `artifacts/kiku-local/extension/` from that checkout. It preserves the registration and all authorized IDs, including installations made with an explicit ID. It also supports the earlier standalone layout. A missing or conflicting registration stops the update. Use `local:install` for initial registration or to authorize an additional ID. Reload the updated extensions in Chrome. The regular updater does not manage the helper or standalone build.
+
+New panels require a helper that supports the `ack-v1` audio protocol. If setup reports a protocol mismatch, update the helper and reload the extension before trying again. The new helper also supports earlier panels. Typed translation uses its own unchanged protocol.
+
+Run `npm run local:uninstall` or `npm run local:uninstall -- ID` using the same checkout and ID as installation. Removing the last regular ID removes the registration for both editions. This leaves the build and test files in place. Remove the extensions separately in Chrome.
 
 ## What runs locally
 
 - Both [regular Kiku](../extension/panel.js) and [Kiku Local](../local/extension/panel.js) check the selected tab before model preparation. The [shared capture module](../extension/lib/capture.js) rechecks that selection before capture and validates the tab again after Chrome supplies the track. The extension requests no microphone or camera.
 - [The audio worklet](../extension/lib/pcm-worklet.js) converts tab audio to 100 ms frames of 16 kHz mono PCM. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) carries framed messages over the helper’s standard input and output. No local HTTP server is required.
+- With `ack-v1`, [the helper](../local/native/Processing.swift) confirms each frame as Speech pulls it from the queue, including silent frames. The [panel](../extension/lib/local-engine.js) stops capture if another frame arrives with 24 still outstanding (2.4 seconds of audio), or if pending audio goes three seconds without a confirmation. Silence alone never times out. After speech, 800 ms of quiet prompts the helper to finalize a phrase.
 - [The Swift helper](../local/native/Kiku.swift) checks installed assets, uses [SpeechTranscriber](https://developer.apple.com/videos/play/wwdc2025/277/) for partial and final text and [TranslationSession](https://developer.apple.com/documentation/translation/translationsession) for completed phrases. It requests high-fidelity translation with installed languages only. The panel keeps at most 200 completed captions in memory. No meeting notes, aliases, history, speaker labels, automatic language switching, rōmaji or suggested replies are included.
 - The [local manifest](../local/extension/manifest.json) has no host or storage permissions and uses `connect-src 'none'`. This edition includes no OpenAI client, API key field, model downloader, analytics or cloud fallback. A missing model, loss of the helper or overload stops the affected operation. Check installed speech and translation languages and the helper registration if setup fails.
 

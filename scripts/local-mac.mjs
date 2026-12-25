@@ -12,8 +12,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { extensionFiles } from './verify-release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = join(root, 'artifacts/kiku-local');
+const artifacts = join(root, 'artifacts');
+const development = folder => join(folder, 'kiku-local-dev');
+const installed = folder => join(folder, 'kiku-local');
 const host = 'com.kiku.local';
+const missingRegistration = 'No registered helper. Run npm run local:install first.';
 const standaloneId = 'nddkikgmddooiopnomfhodbojkfjjegh';
 const localFiles = [
   'background.js', 'local.css', 'manifest.json', 'panel.js', 'sidepanel.html',
@@ -59,25 +62,32 @@ export function copyExtension(destination) {
   }
 }
 
-function build() {
+function compileSwift(stage) {
   const [major, minor] = execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8' }).split('.').map(Number);
   assert.ok(major > 26 || (major === 26 && minor >= 4), 'Kiku Local requires macOS 26.4 or later.');
   const native = join(root, 'local/native');
   const sources = readdirSync(native).filter(name => name.endsWith('.swift')).sort().map(name => join(native, name));
   assert.ok(sources.length && sources.every(path => lstatSync(path).isFile()), 'Expected Swift source files.');
 
-  directory(join(root, 'artifacts'));
+  execFileSync('/usr/bin/xcrun', [
+    'swiftc', '-parse-as-library', '-O', ...sources, '-module-cache-path', join(stage, 'modules'),
+    '-o', join(stage, 'kiku-host'),
+  ], { stdio: 'inherit', env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' } });
+}
+
+function build(output, compile) {
+  directory(dirname(output));
   directory(output);
+  const binary = join(output, 'kiku-host');
+  const current = lstatSync(binary, { throwIfNoEntry: false });
+  assert.ok(!current || current.isFile(), 'Expected a regular helper file.');
   const stage = mkdtempSync(join(output, '.build-'));
   const extension = join(output, 'extension');
-  const binary = join(output, 'kiku-host');
   const previous = join(stage, 'previous');
   try {
     copyExtension(join(stage, 'extension'));
-    execFileSync('/usr/bin/xcrun', [
-      'swiftc', '-parse-as-library', '-O', ...sources, '-module-cache-path', join(stage, 'modules'),
-      '-o', join(stage, 'kiku-host'),
-    ], { stdio: 'inherit', env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '26.4' } });
+    compile(stage);
+    assert.ok(lstatSync(join(stage, 'kiku-host')).isFile(), 'Expected a compiled helper.');
 
     // Do not remove a user's unrelated files when replacing a previous build.
     if (lstatSync(extension, { throwIfNoEntry: false })) {
@@ -104,7 +114,6 @@ function build() {
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-  console.log('Load unpacked in Chrome from ' + extension);
 }
 
 function validateId(id) {
@@ -115,8 +124,9 @@ function validateId(id) {
 
 // The temporary standalone demo omits mainId. The installer grants access to
 // the regular Kiku extension too, without replacing IDs for other unpacked copies.
-export function registerHost(home, action, mainId) {
-  assert.ok(action === 'install' || action === 'uninstall');
+export function registerHost(home, action, mainId, { output = installed(artifacts), compile } = {}) {
+  assert.ok(action === 'install' || action === 'uninstall' ||
+    (action === 'update' && mainId === undefined && typeof compile === 'function'));
   const origin = mainId === undefined ? undefined : 'chrome-extension://' + validateId(mainId) + '/';
   let folder = home;
   for (const name of ['Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts']) {
@@ -125,20 +135,23 @@ export function registerHost(home, action, mainId) {
     if (current && !current.isDirectory()) throw new Error('Unexpected Chrome directory: ' + folder);
   }
   const file = join(folder, host + '.json');
-  if (action === 'uninstall' && !lstatSync(file, { throwIfNoEntry: false })) return file;
+  if (action !== 'install' && !lstatSync(file, { throwIfNoEntry: false })) {
+    if (action === 'update') throw new Error(missingRegistration);
+    return file;
+  }
   directory(folder);
   // Serialize changes so simultaneous installs cannot drop another allowed ID.
   const stage = file + '.lock';
   mkdirSync(stage, { mode: 0o700 });
   try {
-    updateRegistration(file, stage, action, origin);
+    updateRegistration(file, stage, { action, origin, output, compile });
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
   return file;
 }
 
-function updateRegistration(file, stage, action, origin) {
+function updateRegistration(file, stage, { action, origin, output, compile }) {
   const registration = {
     name: host,
     description: 'Kiku Local for macOS',
@@ -159,6 +172,10 @@ function updateRegistration(file, stage, action, origin) {
         !origins.every(value => typeof value === 'string' && /^chrome-extension:\/\/[a-p]{32}\/$/.test(value)) ||
         !isDeepStrictEqual(saved, { ...registration, allowed_origins: origins })) throw new Error(conflict);
 
+    // Validate the checkout and the existing registration before replacing
+    // any files. Updates preserve the registration and every allowed origin.
+    if (action !== 'uninstall' && compile) build(output, compile);
+    if (action === 'update') return;
     if (action === 'install') {
       if (!origin || origins.includes(origin)) return;
       registration.allowed_origins = [...origins, origin];
@@ -175,24 +192,50 @@ function updateRegistration(file, stage, action, origin) {
     writeFileSync(pending, JSON.stringify(registration, null, 2) + '\n', { mode: 0o600 });
     renameSync(pending, file);
   } else if (action === 'install') {
+    if (compile) build(output, compile);
     if (origin) registration.allowed_origins.push(origin);
     writeFileSync(file, JSON.stringify(registration, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  } else if (action === 'update') {
+    throw new Error(missingRegistration);
   }
+}
+
+// Only install and update may replace the helper loaded by regular Chrome.
+// Always compile from the selected checkout, even if a demo build exists.
+export function localMac(action, { id, home = homedir(), folder = artifacts, compile = compileSwift } = {}) {
+  assert.ok(['install', 'uninstall'].includes(action) || (['build', 'update'].includes(action) && id === undefined),
+    'Usage: node scripts/local-mac.mjs build | install [ID] | update | uninstall [ID]');
+  if (action === 'build') {
+    const output = development(folder);
+    build(output, compile);
+    return 'Built the isolated demo in ' + output;
+  }
+  const output = installed(folder);
+  const mainId = action === 'update' ? undefined : validateId(id ?? unpackedId());
+  const file = registerHost(home, action, mainId, { output, compile });
+  if (action === 'update') return 'Updated the Mac helper and extension in ' + output;
+  if (action === 'uninstall') return 'Unregistered ' + mainId + ' in ' + file;
+  return 'Registered ' + mainId + ' in ' + file + '\nLoad Kiku Local from ' + join(output, 'extension');
+}
+
+export function demoProfile(home, combined, folder = artifacts) {
+  const output = development(folder);
+  const extension = combined ? join(root, 'extension') : join(output, 'extension');
+  const stat = path => lstatSync(path, { throwIfNoEntry: false });
+  assert.ok(stat(folder)?.isDirectory() && stat(output)?.isDirectory() && stat(extension)?.isDirectory() &&
+    stat(join(output, 'kiku-host'))?.isFile() && stat(join(extension, 'manifest.json'))?.isFile(),
+    'Run npm run local:build first.');
+  const file = registerHost(home, 'install', combined ? unpackedId(extension) : undefined, { output });
+  return { extension, profile: dirname(dirname(file)) };
 }
 
 // Older Node 22 releases predate import.meta.main.
 if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)) {
   try {
     const [action, id, ...extra] = process.argv.slice(2);
-    assert.ok(!extra.length && ['build', 'install', 'uninstall'].includes(action) &&
-      (action !== 'build' || id === undefined), 'Usage: node scripts/local-mac.mjs build | install [ID] | uninstall [ID]');
+    assert.equal(extra.length, 0, 'Too many arguments.');
     assert.equal(process.platform, 'darwin', 'Kiku Local requires macOS.');
-    const mainId = action === 'build' ? undefined : validateId(id ?? unpackedId());
-    if (action !== 'uninstall') build();
-    if (action !== 'build') {
-      const file = registerHost(homedir(), action, mainId);
-      console.log((action === 'install' ? 'Registered ' : 'Unregistered ') + mainId + ' in ' + file);
-    }
+    console.log(localMac(action, { id }));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
