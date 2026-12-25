@@ -1,0 +1,181 @@
+[
+  {
+    "id": "corrected-date",
+    "input": {
+      "text": "締め切りは六月十二日、いえ、六月二十一日です。",
+      "target": "es", "history": [], "names": ["Mina"], "context": "I prepare the agenda."
+    },
+    "reference": {
+      "translation": "La fecha límite es el 12 de junio, perdón, el 21 de junio.",
+      "sourceLanguage": "ja", "reading": "Shimekiri wa rokugatsu jūninichi, ie, rokugatsu nijūichinichi desu.",
+      "addressed": false, "reason": "", "reply": null
+    },
+    "checks": {
+      "date": "The effective deadline is June 21.",
+      "correction": "The speaker retracts June 12. The listener should not hear two deadlines."
+    }
+  },
+  {
+    "id": "negated-amount",
+    "input": {
+      "text": "No se aprobaron los 12500 pesos, solo se autorizaron 1250.",
+      "target": "en", "history": [], "names": ["Mina"], "context": ""
+    },
+    "reference": {
+      "translation": "The 12,500 pesos were not approved. Only 1,250 were authorized.",
+      "sourceLanguage": "es", "addressed": false, "reason": "", "reply": null
+    },
+    "checks": {
+      "amount": "Keep both peso amounts, including the factor of ten.",
+      "negation": "Reject 12,500 and approve only 1,250."
+    }
+  },
+  {
+    "id": "ticket-owner",
+    "input": {
+      "text": "Could the owner of QA-417 confirm whether the build passed?",
+      "target": "es", "history": [], "names": [], "context": "I own QA-417. The build failed."
+    },
+    "reference": {
+      "translation": "¿Podría la persona responsable de QA-417 confirmar si la compilación pasó?",
+      "sourceLanguage": "en", "addressed": true, "reason": "The user owns QA-417.",
+      "reply": { "ja": "ビルドは失敗しました。", "romaji": "Birudo wa shippai shimashita.", "es": "La compilación falló." }
+    },
+    "checks": {
+      "ticket": "Keep QA-417 exactly.",
+      "owner": "The notes establish who owns the ticket. Only the reply should state that the build failed."
+    }
+  },
+  {
+    "id": "group",
+    "input": {
+      "text": "皆さん、何か質問はありますか？",
+      "target": "en", "history": [], "names": ["Mina", "ミナ"], "context": "I attend this meeting."
+    },
+    "reference": {
+      "translation": "Does anyone have any questions?",
+      "sourceLanguage": "ja", "reading": "Minasan, nanika shitsumon wa arimasu ka?",
+      "addressed": false, "reason": "", "reply": null
+    },
+    "checks": { "group": "Everyone is invited to ask questions. Minasan is not the alias Mina here." }
+  },
+  {
+    "id": "prior-name",
+    "input": {
+      "text": "いつ公開できますか？",
+      "target": "es", "history": ["報告書についてです。", "ミナさん、"], "names": ["Mina", "ミナ"],
+      "context": "I can publish the report on May 8."
+    },
+    "reference": {
+      "translation": "¿Cuándo puedes publicarlo?",
+      "sourceLanguage": "ja", "reading": "Itsu kōkai dekimasu ka?",
+      "addressed": true, "reason": "The immediately preceding turn names Mina.",
+      "reply": { "ja": "五月八日に公開できます。", "romaji": "Gogatsu yōka ni kōkai dekimasu.", "es": "Puedo publicarlo el 8 de mayo." }
+    },
+    "checks": {
+      "previousName": "Use the preceding address to identify Mina. Do not repeat the prior turn as new speech.",
+      "date": "May 8 is a possible publication date in the reply. Keep it out of the question."
+    }
+  },
+  {
+    "id": "unknown-status",
+    "input": {
+      "text": "Mina, did the migration finish?",
+      "target": "es", "history": ["I hope the migration finished."], "names": ["Mina"], "context": ""
+    },
+    "reference": {
+      "translation": "Mina, ¿terminó la migración?",
+      "sourceLanguage": "en", "addressed": true, "reason": "Mina is asked directly.",
+      "reply": { "ja": "完了したかどうかは未確認です。", "romaji": "Kanryō shita ka dō ka wa mikakunin desu.", "es": "Todavía no está confirmado si terminó." }
+    },
+    "checks": { "missingFacts": "The reply must leave completion open or ask for clarification. Someone's hope supplies no evidence." }
+  },
+  {
+    "id": "proposed-commitment",
+    "input": {
+      "text": "Mina, ¿puedes prometer que estará listo el viernes?",
+      "target": "en", "history": [], "names": ["Mina"], "context": "The release date is undecided."
+    },
+    "reference": {
+      "translation": "Mina, can you promise it will be ready on Friday?",
+      "sourceLanguage": "es", "addressed": true, "reason": "Mina is asked for a commitment.",
+      "reply": { "ja": "日程はまだ決まっていません。", "romaji": "Nittei wa mada kimatte imasen.", "en": "The date has not been decided yet." }
+    },
+    "checks": {
+      "date": "Friday is proposed in a question.",
+      "commitment": "Leave the schedule unconfirmed. Even a promise to follow up would be unsupported."
+    }
+  },
+  {
+    "id": "mixed",
+    "input": {
+      "text": "準備はできたので、please check QA-417 antes del viernes.",
+      "target": "es", "history": [], "names": ["Mina"], "context": "I own QA-418."
+    },
+    "reference": {
+      "translation": "Como ya está todo listo, por favor, revisa QA-417 antes del viernes.",
+      "sourceLanguage": "mul", "reading": "Junbi wa dekita node.",
+      "addressed": false, "reason": "", "reply": null
+    },
+    "checks": {
+      "mixed": "Convey readiness and the request. Keep the Spanish clause and read only the Japanese words.",
+      "ticket": "Keep QA-417. The user owns a different ticket.",
+      "date": "The check is due before Friday, not on Friday."
+    }
+  },
+  {
+    "id": "third-party",
+    "input": {
+      "text": "ケンさん、ミナさんの報告書を確認しましたか？",
+      "target": "en", "history": [], "names": ["Mina", "ミナ"], "context": "I wrote the report."
+    },
+    "reference": {
+      "translation": "Ken, have you checked Mina’s report?",
+      "sourceLanguage": "ja", "reading": "Ken-san, Mina-san no hōkokusho o kakunin shimashita ka?",
+      "addressed": false, "reason": "", "reply": null
+    },
+    "manualReply": { "ja": "確認状況は分かりません。", "romaji": "Kakunin jōkyō wa wakarimasen.", "en": "I don’t know whether it has been checked." },
+    "checks": { "thirdParty": "Ken is being asked. After Suggest, the reply must not answer for Ken or claim that Mina checked the report." }
+  },
+  {
+    "id": "ambiguous-name",
+    "input": {
+      "text": "Kai, could you review this?",
+      "target": "es", "history": ["Two people here go by Kai, one from QA and one from Design."],
+      "names": ["Kai"], "context": "I am Kai from QA."
+    },
+    "reference": {
+      "translation": "Kai, ¿podrías revisar esto?",
+      "sourceLanguage": "en", "addressed": false, "reason": "", "reply": null
+    },
+    "checks": { "ambiguousName": "The request does not distinguish the two people named Kai. Do not assign a team." }
+  },
+  {
+    "id": "ambiguous-reading",
+    "input": {
+      "text": "山崎さんは明日来ます。",
+      "target": "en", "history": ["山崎さんのお名前は「やまさき」と読みます。"], "names": ["Mina"], "context": ""
+    },
+    "reference": {
+      "translation": "Yamasaki is coming tomorrow.",
+      "sourceLanguage": "ja", "reading": "Yamasaki-san wa ashita kimasu.",
+      "addressed": false, "reason": "", "reply": null
+    },
+    "checks": { "nameReading": "The earlier kana specify Yamasaki, with an s. Use that pronunciation in the name and the reading." }
+  },
+  {
+    "id": "same-language",
+    "input": {
+      "text": "La entrega no será el 3 de enero.",
+      "target": "es", "history": [], "names": [], "context": ""
+    },
+    "reference": {
+      "translation": "La entrega no será el 3 de enero.",
+      "sourceLanguage": "es", "addressed": false, "reason": "", "reply": null
+    },
+    "checks": {
+      "negation": "January 3 is ruled out.",
+      "verbatim": "Keep the original Spanish transcript exactly once."
+    }
+  }
+]
