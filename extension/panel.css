@@ -103,6 +103,13 @@ header { padding: 0 var(--pad); height: clamp(57px, 8dvh, 74px); flex: none; }
   font: inherit; border: 0; color: inherit; background: transparent; border-radius: 9px;
 }
 .choice select:hover { background: var(--light); }
+@media (forced-colors: none) {
+  .choice select:focus-visible { outline: none; }
+  .choice:has(select:focus-visible:not(.pointer-focus))::after {
+    content: ""; position: absolute; inset: auto 7px 1px 8px; height: 2px;
+    background: var(--muted); border-radius: 2px; pointer-events: none;
+  }
+}
 .choice svg, #meeting-fields summary > svg:last-child { width: 16px; height: 16px; stroke-width: 2; }
 .choice svg { position: absolute; right: 3px; pointer-events: none; }
 .processing .choice { margin-left: auto; }
