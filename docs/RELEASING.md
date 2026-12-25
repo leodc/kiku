@@ -32,7 +32,7 @@ The [verifier](../scripts/verify-release.mjs) checks the tag against the manifes
 
 ## Check a change before tagging
 
-The [Check Kiku workflow](../.github/workflows/checks.yml) runs on pull requests and pushes to `main` with read-only repository access. Ubuntu runs unit tests, builds and verifies the ZIP, and runs Chromium integration tests in temporary profiles. The [macOS 26 runner](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md) checks the updater with a mock repository and scheduler and runs the Swift tests with `KIKU_REQUIRE_MAC_TESTS=1`. The native job fails if macOS or its SDK is older than 26.4 or if Swift 6 is unavailable.
+The [Check Kiku workflow](../.github/workflows/checks.yml) runs on pull requests and pushes to `main` with read-only repository access. Ubuntu runs unit tests, builds and verifies the ZIP, and runs Chromium integration tests in temporary profiles. The [macOS 26 Intel runner](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md) checks the updater with a mock repository and scheduler and runs the Swift tests with `KIKU_REQUIRE_MAC_TESTS=1`. The native job fails if macOS or its SDK is older than 26.4 or if Swift 6 is unavailable. Run the same native tests on Apple silicon to check that architecture before release.
 
 Check all three jobs on the candidate commit before pushing a release tag. These checks publish no assets and require no API key. To repeat the native check on a compatible Mac, run `KIKU_REQUIRE_MAC_TESTS=1 node --test tests/local-native.test.js`.
 
