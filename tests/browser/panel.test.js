@@ -896,9 +896,13 @@ async function simulateSession(page) {
     chrome.tabs.query = async () => [{ id: 42, status: 'complete', url: 'https://meet.google.com/' + probe.room }];
     chrome.tabCapture.getMediaStreamId = async () => 'offline';
     chrome.scripting.executeScript = async () => [];
-    navigator.mediaDevices.getUserMedia = async () => ({
-      getTracks: () => [], getAudioTracks: () => [{ addEventListener() {}, readyState: 'live' }],
-    });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const track = probe.track = {
+        addEventListener() {}, removeEventListener() {}, readyState: 'live',
+        stop() { this.readyState = 'ended'; },
+      };
+      return { getTracks: () => [track], getAudioTracks: () => [track] };
+    };
     window.AudioContext = class {
       state = 'running';
       currentTime = 0;
@@ -936,6 +940,34 @@ async function simulateSession(page) {
     };
   });
 }
+
+test('a stalled first transcript releases the track and requires another Start', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await page.clock.install();
+  await simulateSession(page);
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  await page.evaluate(() => {
+    window.probe.send(1, 'input_audio_buffer.committed');
+    window.probe.complete(2);
+  });
+  await page.clock.fastForward(21_000);
+  assert.equal(await page.getAttribute('#status', 'data-state'), 'ended');
+  assert.match(await page.innerText('#endMessage'), /stalled.*again/);
+  assert.equal(await page.evaluate(() => window.probe.track.readyState), 'ended');
+  await page.evaluate(() => window.probe.complete(1));
+  await page.clock.fastForward(60_000);
+  assert.equal(await page.locator('#turns article').count(), 0);
+  assert.equal(await page.evaluate(() => window.probe.hints.length), 1);
+  await page.click('#back');
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  assert.equal(await page.evaluate(() => window.probe.hints.length), 2);
+  await page.click('#stop');
+});
 
 test('a completed startup consumes overrides once and permits explicit reuse after Stop', async t => {
   const page = await openPanel(t);
@@ -1073,16 +1105,18 @@ test('long sessions bound mounted cards and preserve earlier captions while new 
   await simulateSession(page);
   await page.click('#start');
   await page.waitForSelector('#status[data-state=live]');
-  const send = (first, count) => page.evaluate(async ([first, count]) => {
-    const { send } = window.probe;
-    for (let id = first; id < first + count; id++) {
-      send(id, 'input_audio_buffer.committed');
-      send(id, 'conversation.item.input_audio_transcription.completed', { transcript: 'Turn ' + id + '.' });
-      if (id % 8 === 0 || id === first + count - 1) {
-        while (document.querySelector('#turns .pending')) await new Promise(requestAnimationFrame);
-      }
+  async function send(first, count) {
+    for (let start = first; start < first + count; start += 8) {
+      await page.evaluate(([start, end]) => {
+        const { send } = window.probe;
+        for (let id = start; id < end; id++) {
+          send(id, 'input_audio_buffer.committed');
+          send(id, 'conversation.item.input_audio_transcription.completed', { transcript: 'Turn ' + id + '.' });
+        }
+      }, [start, Math.min(start + 8, first + count)]);
+      await page.waitForFunction(() => !document.querySelector('#turns .pending'));
     }
-  }, [first, count]);
+  }
   await send(1, 160);
   const cards = page.locator('#turns article');
   assert.equal(await cards.count(), 150);
