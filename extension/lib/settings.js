@@ -15,7 +15,9 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
   const save = byId('save-settings');
   const status = byId('key-status');
   const error = byId('settings-error');
-  const defaults = { aliases: '', romajiOnly: false, showJapanese: false, showRomaji: false, saveHistory: false };
+  const defaults = {
+    aliases: '', romajiOnly: false, showJapanese: false, showRomaji: false, saveHistory: false, previews: true,
+  };
   let generation, profileId, editingProfile, editingGeneration;
   let profile = defaults;
   let profileReady = false;
@@ -58,6 +60,7 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
       romajiOnly: saved.romajiOnly === true,
       showJapanese: saved.showJapanese === true,
       showRomaji: saved.showRomaji === true,
+      previews: saved.previews !== false,
       saveHistory: saved.saveHistory === true,
     };
     // Migrate old profiles, allowing only known preferences and sanitized names.
@@ -123,6 +126,8 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
     byId('save-history').disabled = isListening();
     byId('show-japanese').checked = profile.showJapanese;
     byId('show-romaji').checked = profile.showRomaji;
+    byId('preview-settings').hidden = video;
+    byId('previews').checked = profile.previews;
     byId(profile.romajiOnly ? 'romaji-only' : 'romaji-both').checked = true;
     dialog.showModal();
     byId('settings-scroll').scrollTop = 0;
@@ -137,6 +142,7 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
       romajiOnly: video ? profile.romajiOnly : byId('romaji-only').checked,
       showJapanese: byId('show-japanese').checked,
       showRomaji: byId('show-romaji').checked,
+      previews: video ? profile.previews : byId('previews').checked,
       saveHistory: video || isListening() ? profile.saveHistory : byId('save-history').checked,
     };
     // Snapshot the intent before waiting for a lock or reading encrypted data.
@@ -274,5 +280,6 @@ export function settingsMenu({ isVideo, isListening, onChange, onKeyChanged, onR
     get showJapanese() { return profile.showJapanese; },
     get romajiOnly() { return profile.romajiOnly; },
     get showRomaji() { return profile.showRomaji; },
+    get previews() { return profile.previews; },
   };
 }

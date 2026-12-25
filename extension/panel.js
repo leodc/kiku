@@ -45,6 +45,7 @@ const settings = settingsMenu({
     panel.classList.toggle('romaji-only', profile.romajiOnly);
     panel.classList.toggle('show-japanese', local ? byId('local-original').checked : profile.showJapanese);
     panel.classList.toggle('show-romaji', profile.showRomaji);
+    current?.chat?.refreshPreviews?.();
     showAliases();
     if (!profile.saveHistory) archive.end();
     byId('history-notice').hidden = local || source !== 'meet' || !profile.saveHistory;
@@ -460,6 +461,7 @@ async function startOpenAI(session, interrupt) {
   const options = {
     source, target,
     get includeReading() { return settings.showRomaji; },
+    get previews() { return settings.previews; },
   };
   let keywords = [];
   if (!video) {

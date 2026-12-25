@@ -1013,3 +1013,32 @@ test('the live announcement log receives final captions once and Stop removes pa
   await page.click('#back');
   assert.equal(await page.textContent('#announcements'), '');
 });
+
+test('Meeting can disable previews without losing final captions or changing Video settings', async t => {
+  const page = await openPanel(t);
+  await page.click('#settings');
+  assert.ok(await page.isChecked('#previews'));
+  await page.uncheck('#previews');
+  await page.fill('#key', fakeKey);
+  await saveSettings(page);
+  await reloadPanel(page);
+  await page.selectOption('#source', 'video');
+  await page.click('#settings');
+  assert.ok(await page.isHidden('#preview-settings'));
+  await saveSettings(page);
+  await page.selectOption('#source', 'meet');
+  await simulateSession(page);
+  await page.click('#start');
+  await page.waitForSelector('#status[data-state=live]');
+  await page.evaluate(() => {
+    window.probe.send(1, 'input_audio_buffer.committed');
+    window.probe.send(1, 'conversation.item.input_audio_transcription.delta', { delta: '途中' });
+  });
+  await page.click('#settings');
+  assert.ok(!await page.isChecked('#previews'));
+  await page.click('#settings-dialog .close');
+  await page.evaluate(() => window.probe.complete(1));
+  await page.waitForSelector('#turns .translation:not(.pending)');
+  assert.deepEqual(await page.evaluate(() => window.probe.requests.map(r => r.text)), ['こんにちは。']);
+  await page.click('#stop');
+});
