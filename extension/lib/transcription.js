@@ -3,6 +3,11 @@ import { containsSecret, redactPartial, redactSecrets } from './secrets.js';
 
 const model = 'gpt-live-transcribe';
 const interrupted = 'Transcription was interrupted. Start listening again.';
+const acknowledgementTimeout = 10_000;
+const finalTimeout = 20_000;
+const maxPending = 32;
+const maxItemCharacters = 256 * 1024;
+const replayWindow = 1024;
 
 class ConnectionError extends Error {}
 
@@ -84,7 +89,7 @@ function finalItems({ id, final, speaker, segments }) {
 
 // The ordered channel acknowledges commits in speaking order. Transcripts
 // may arrive before their acknowledgement or finish in a different order.
-function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detector) {
+function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detector, fail) {
   const unacknowledged = [];
   const commits = [];
   const items = new Map();
@@ -92,9 +97,28 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
   const finished = new Set();
   let latest;
 
+  const expired = () => fail(new Error('Transcription stalled. Start listening again.'));
+  const overloaded = () => fail(new Error('Kiku couldn’t keep up with transcription. Start listening again.'));
+
+  function stop() {
+    for (const audio of unacknowledged) clearTimeout(audio.timeout);
+    for (const item of items.values()) clearTimeout(item.timeout);
+    unacknowledged.length = commits.length = 0;
+    items.clear();
+    finished.clear();
+    latest = undefined;
+  }
+
+  // Deadlines belong to individual buffers. A later result cannot hide a
+  // missing earlier one, and silence alone never starts a deadline.
   function commit(speaker) {
-    latest = { speaker };
+    if (unacknowledged.length + commits.length >= maxPending) {
+      overloaded();
+      return false;
+    }
+    latest = { speaker, timeout: setTimeout(expired, acknowledgementTimeout) };
     unacknowledged.push(latest);
+    return true;
   }
 
   // A pause belongs to the audio that preceded it, even if that commit
@@ -104,19 +128,22 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
     else onPause?.();
   }
 
-  function receive(event) {
+  function receive(event, characters) {
     const id = event.item_id;
     // Keep provider identities in a separate namespace from local Meet numbers.
     const speaker = Number.isInteger(event.speaker) ? String(event.speaker) :
       typeof event.speaker === 'string' ? redactSecrets(event.speaker, apiKey) : undefined;
     if (!id || finished.has(id)) return;
-    const item = items.get(id) ?? { id, text: '', segments: [], events: new Set() };
+    const item = items.get(id) ?? { id, text: '', segments: [], events: new Set(), characters: 0 };
     if (event.event_id && item.events.has(event.event_id)) return;
     switch (event.type) {
       case 'input_audio_buffer.committed':
         if (item.commit) return;
-        if (!unacknowledged.length) commit(detector()?.snapshot());
+        if (!unacknowledged.length && !commit(detector()?.snapshot())) return;
         item.commit = unacknowledged.shift();
+        clearTimeout(item.commit.timeout);
+        clearTimeout(item.timeout);
+        if (item.final === undefined) item.timeout = setTimeout(expired, finalTimeout);
         commits.push(item);
         break;
       case 'conversation.item.input_audio_transcription.delta':
@@ -131,6 +158,7 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
       case 'conversation.item.input_audio_transcription.completed':
         if (item.final !== undefined) return;
         item.final = redactSecrets(event.transcript.trim(), apiKey);
+        if (item.commit) clearTimeout(item.timeout);
         if (speaker) item.speaker = speaker;
         break;
       default:
@@ -138,7 +166,13 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
     }
     if (event.event_id) item.events.add(event.event_id);
     item.speaker ??= speaker;
+    // An early transcript may never receive a matching acknowledgement.
+    if (!item.commit && !items.has(id)) {
+      item.timeout = setTimeout(expired, acknowledgementTimeout + finalTimeout);
+    }
+    item.characters += characters;
     items.set(id, item);
+    if (items.size > maxPending || item.characters > maxItemCharacters) return overloaded();
 
     // A delta can belong to a buffer we already sent. Once its acknowledgement
     // identifies that buffer, any remaining quiet speech needs its own commit.
@@ -155,6 +189,7 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
       const next = commits.shift();
       items.delete(next.id);
       finished.add(next.id);
+      if (finished.size > replayWindow) finished.delete(finished.values().next().value);
       if (onItem) {
         const parts = finalItems(next);
         // A single Meet indicator cannot label two distinct provider segments.
@@ -189,7 +224,7 @@ function transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, detec
     }
   }
 
-  return { receive, commit, pause };
+  return { receive, commit, pause, stop };
 }
 
 // gpt-live-transcribe does not support server VAD. Commit short buffers
@@ -277,7 +312,7 @@ function detectTurns(stream, context, channel, fail, video, events, getSpeaker) 
     if (!silent && !changed && now - lastVoice < pause && now - firstVoice < limit) return;
     try {
       const type = silent ? 'input_audio_buffer.clear' : 'input_audio_buffer.commit';
-      if (!silent) events.commit(snapshot());
+      if (!silent && !events.commit(snapshot())) return;
       channel.send(JSON.stringify({ type }));
       opened = now;
     } catch {
@@ -316,6 +351,7 @@ export async function startTranscription({
   return new Promise((resolve, reject) => {
     const controller = new AbortController();
     let peer, channel, detector, disconnectTimer;
+    const events = transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, () => detector, fail);
     const timeout = setTimeout(() => fail(new Error('The connection to OpenAI timed out.')), 20000);
 
     function stop() {
@@ -324,6 +360,7 @@ export async function startTranscription({
       controller.abort();
       clearTimeout(timeout);
       clearTimeout(disconnectTimer);
+      events.stop();
       detector?.stop();
       channel?.close();
       peer?.close();
@@ -353,7 +390,6 @@ export async function startTranscription({
         if (['failed', 'closed'].includes(peer.connectionState)) fail();
       };
       channel.onclose = channel.onerror = () => fail();
-      const events = transcriptEvents({ apiKey, onPartial, onFinal, onItem, onPause }, () => detector);
       channel.onopen = () => {
         if (controller.signal.aborted) return;
         clearTimeout(timeout);
@@ -371,7 +407,7 @@ export async function startTranscription({
           if (event.type === 'error' || event.type === 'conversation.item.input_audio_transcription.failed') {
             fail();
           } else {
-            events.receive(event);
+            events.receive(event, data.length);
           }
         } catch {
           fail();

@@ -180,6 +180,157 @@ const delta = 'conversation.item.input_audio_transcription.delta';
 const segment = 'conversation.item.input_audio_transcription.segment';
 const completed = 'conversation.item.input_audio_transcription.completed';
 
+test('a missing audio acknowledgement stops a connected session even with early text', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t);
+  await f.start();
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  t.mock.timers.tick(9_999);
+  f.emit(completed, 'a', { transcript: 'Early.' });
+  assert.deepEqual(f.errors, []);
+  t.mock.timers.tick(1);
+  f.emit(committed, 'a');
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(f.final, []);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /stalled/);
+  assert.equal(f.peer.close.mock.callCount(), 1);
+  assert.equal(f.channel.close.mock.callCount(), 1);
+  assert.equal(f.source.disconnect.mock.callCount(), 1);
+  assert.equal(f.clear.mock.callCount(), 1);
+});
+
+test('later results and repeated acknowledgements cannot hide a missing final transcript', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t);
+  await f.start({ source: 'video' });
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  t.mock.timers.tick(9_000);
+  f.emit(committed, 'a');
+  t.mock.timers.tick(19_999);
+  f.emit(committed, 'a');
+  f.emit(delta, 'a', { delta: 'Never finished' });
+  f.emit(committed, 'b');
+  f.emit(completed, 'b', { transcript: 'Later.' });
+  assert.deepEqual(f.errors, []);
+  t.mock.timers.tick(1);
+  f.emit(completed, 'a', { transcript: 'Too late.' });
+  assert.deepEqual(f.final, []);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /stalled/);
+  assert.equal(f.peer.close.mock.callCount(), 1);
+});
+
+test('silence, empty corrections and completed buffers leave no active deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t);
+  await f.start();
+  for (let time = 15; time <= 120; time += 15) {
+    f.tick(time);
+    t.mock.timers.tick(15_000);
+  }
+  assert.deepEqual(f.sent, Array(8).fill('input_audio_buffer.clear'));
+  f.tick(121, 0.1);
+  f.tick(121.4);
+  f.emit(committed, 'a');
+  f.emit(completed, 'b', { transcript: 'Ready.' });
+  f.emit(committed, 'b');
+  t.mock.timers.tick(19_999);
+  f.emit(completed, 'a', { transcript: '' });
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(f.final, ['Ready.']);
+  assert.deepEqual(f.errors, []);
+  assert.equal(f.peer.close.mock.callCount(), 0);
+});
+
+test('an orphaned transcript expires even without a local speech detection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(t);
+  await f.start();
+  f.emit(completed, 'orphan', { transcript: 'Early.' });
+  t.mock.timers.tick(29_999);
+  assert.deepEqual(f.errors, []);
+  t.mock.timers.tick(1);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /stalled/);
+});
+
+test('aborting clears acknowledgement, final and early transcript timers and ignores late arrivals', async t => {
+  const f = setup(t);
+  const active = new Set();
+  t.mock.method(globalThis, 'setTimeout', () => {
+    const handle = {};
+    active.add(handle);
+    return handle;
+  });
+  t.mock.method(globalThis, 'clearTimeout', handle => active.delete(handle));
+  await f.start();
+  f.emit(committed, 'a');
+  f.tick(0, 0.1);
+  f.tick(0.4);
+  f.emit(delta, 'b', { delta: 'Later' });
+  assert.equal(active.size, 3);
+  f.controller.abort();
+  f.emit(completed, 'a', { transcript: 'Done.' });
+  assert.equal(active.size, 0);
+  assert.deepEqual(f.final, []);
+  assert.deepEqual(f.errors, []);
+  assert.equal(f.peer.close.mock.callCount(), 1);
+});
+
+test('bounds both waiting results and unacknowledged audio before sending another commit', async t => {
+  const f = setup(t);
+  await f.start();
+  for (let i = 0; i < 32; i++) {
+    f.tick(i, 0.1);
+    f.tick(i + 0.4);
+    if (i < 16) f.emit(committed, 'a' + i);
+  }
+  assert.deepEqual(f.errors, []);
+  f.tick(32, 0.1);
+  f.tick(32.4);
+  assert.equal(f.sent.length, 32);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /keep up/);
+  assert.equal(f.peer.close.mock.callCount(), 1);
+});
+
+test('bounds early transcripts even if no acknowledgements arrive', async t => {
+  const f = setup(t);
+  await f.start();
+  for (let i = 0; i < 32; i++) f.emit(delta, 'a' + i, { delta: 'Hi' });
+  assert.deepEqual(f.errors, []);
+  f.emit(delta, 'overflow', { delta: 'Later' });
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /keep up/);
+});
+
+test('bounds accumulated event data for a single unfinished transcript', async t => {
+  const f = setup(t);
+  await f.start({ onPartial: undefined });
+  f.emit(committed, 'a');
+  const text = 'あ'.repeat(64 * 1024);
+  for (let i = 0; i < 4; i++) f.emit(delta, 'a', { delta: text });
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0].message, /keep up/);
+});
+
+test('long sessions continue draining in order and ignore replays in the recent window', async t => {
+  const f = setup(t);
+  await f.start();
+  for (let i = 0; i < 1030; i++) {
+    f.emit(committed, 'a' + i);
+    f.emit(completed, 'a' + i, { transcript: String(i) });
+  }
+  f.emit(committed, 'a6');
+  f.emit(completed, 'a6', { transcript: 'Duplicate.' });
+  assert.equal(f.final.length, 1030);
+  assert.equal(f.final.at(-1), '1029');
+  assert.deepEqual(f.errors, []);
+});
+
 test('quiet speech before a previous acknowledgement gets its own commit and original speaker', async t => {
   const f = setup(t);
   let speaker = 1;
